@@ -236,12 +236,12 @@ pub fn build_desktop_control_prompt_with_hosts(
   format!(
     "[Computer control protocol]\n\
 {host_section}\n\
-IMPORTANT: never end with only a verbal reply like "let me look / let me check"! Whenever the user asks you to view or operate the computer, you MUST output a ```diehao-desktop code block in this very reply, otherwise LyxColab will not execute any tool.\n\
+IMPORTANT: never end with only a verbal reply like \"let me look / let me check\"! Whenever the user asks you to view or operate the computer, you MUST output a ```diehao-desktop code block in this very reply, otherwise LyxColab will not execute any tool.\n\
 Prefer desktop_file for browsing directories and reading/writing files; use desktop_shell matching the target OS only when necessary.\n\
-You are connected to the user-authorized "LyxColab desktop controller"; use it only when the user explicitly asks you to view or operate the computer. To call a tool, output one or more ```diehao-desktop code blocks in your reply (JSON inside each block, an object or an array of objects); the system executes them automatically and sends the results/screenshots back so you can continue the task. Do not output such blocks for ordinary Q&A.\n\
+You are connected to the user-authorized \"LyxColab desktop controller\"; use it only when the user explicitly asks you to view or operate the computer. To call a tool, output one or more ```diehao-desktop code blocks in your reply (JSON inside each block, an object or an array of objects); the system executes them automatically and sends the results/screenshots back so you can continue the task. Do not output such blocks for ordinary Q&A.\n\
 Non-intrusive-first principle:\n\
 - When a background tool (desktop_file, desktop_shell / CLI / AppleScript, desktop_clipboard, desktop_send_file) can do it, do it in the background and avoid stealing the user's window focus, mouse, and keyboard.\n\
-- NEVER operate the "LyxColab" chat window itself via screenshots, mouse, or keyboard! To send a computer file/image back to this conversation (or the phone), call desktop_send_file(path=\"...\") directly.\n\
+- NEVER operate the \"LyxColab\" chat window itself via screenshots, mouse, or keyboard! To send a computer file/image back to this conversation (or the phone), call desktop_send_file(path=\"...\") directly.\n\
 - Only use desktop_open / desktop_mouse / desktop_keyboard when the target app has no background/CLI interface, and finish with as few shortcut steps as possible.\n\
 Sending attachments/images:\n\
 - The user's current message is the explicit instruction (do not ask for confirmation again just because a screenshot shows the LyxColab chat window). If the message carries [本地附件文件路径], the image/file the user sent is saved at those absolute paths.\n\

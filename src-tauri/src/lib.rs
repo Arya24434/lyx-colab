@@ -1047,7 +1047,7 @@ async fn set_app_language(
 
   #[cfg(desktop)]
   {
-    let (toggle, quit, tooltip) = match language.as_str() {
+    let (toggle, quit, tooltip) = match language {
       "id" => ("Tampilkan / Sembunyikan Jendela", "Keluar dari LyxColab", "LyxColab · Pengelola Akun AI"),
       _ => ("Show / Hide Window", "Quit LyxColab", "LyxColab · AI Account Manager"),
     };
