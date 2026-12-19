@@ -1332,13 +1332,14 @@
       });
     }
 
-    // 1. Soft fallback updates alias to "已登录账号" while keeping auto_alias = true.
+    // 1. Soft fallback updates alias to signed-in placeholder while keeping auto_alias = true.
+    // (initial alias above is the legacy Chinese sentinel: old stores must still match.)
     let (snap1, became_auth1, _, _, _) = SessionManager::apply_detected_metadata_locked(
       &mut locked,
       &key,
       vid,
       None,
-      Some("已登录账号".to_string()),
+      Some(PLACEHOLDER_SIGNED_IN.to_string()),
       None,
       None,
       None,
@@ -1346,10 +1347,10 @@
     );
     assert!(became_auth1);
     assert!(snap1.is_some());
-    assert_eq!(locked.store.accounts[0].alias, "已登录账号");
+    assert_eq!(locked.store.accounts[0].alias, PLACEHOLDER_SIGNED_IN);
     assert!(locked.store.accounts[0].auto_alias);
 
-    // 2. Display name replaces generic "已登录账号" while still keeping auto_alias = true.
+    // 2. Display name replaces generic signed-in placeholder while still keeping auto_alias = true.
     let (snap2, _, _, _, _) = SessionManager::apply_detected_metadata_locked(
       &mut locked,
       &key,
@@ -1381,14 +1382,14 @@
     assert_eq!(locked.store.accounts[0].alias, "alice@gmail.com");
     assert!(!locked.store.accounts[0].auto_alias);
 
-    // 4. Logout on a soft-fallback placeholder reverts "已登录账号" -> "待登录账号".
+    // 4. Logout on a legacy Chinese soft-fallback placeholder reverts to awaiting sentinel.
     locked.store.accounts[0].alias = "已登录账号".to_string();
     locked.store.accounts[0].auto_alias = true;
     let snap_out = SessionManager::apply_logged_out_state_locked(&mut locked, &key, vid)
       .expect("logout should emit snapshot");
     let out_acc = &snap_out.accounts[0];
     assert_eq!(out_acc.auth_state, AuthState::LoggedOut);
-    assert_eq!(out_acc.alias, "待登录账号");
+    assert_eq!(out_acc.alias, PLACEHOLDER_AWAITING_SIGN_IN);
     assert!(out_acc.auto_alias);
 
     drop(locked);

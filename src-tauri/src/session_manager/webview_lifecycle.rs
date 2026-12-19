@@ -4422,7 +4422,7 @@ impl SessionManager {
                   if !probe.display_name.is_empty() {
                     Some(probe.display_name)
                   } else if consecutive_auth_ticks >= 3 {
-                    Some("已登录账号".to_string())
+                    Some(PLACEHOLDER_SIGNED_IN.to_string())
                   } else {
                     None
                   }
@@ -4789,7 +4789,7 @@ impl SessionManager {
       .iter_mut()
       .find(|a| a.provider_id == key.provider_id && a.uuid == key.uuid)?;
 
-    let revert_placeholder = target.auto_alias && target.alias == "已登录账号";
+    let revert_placeholder = target.auto_alias && is_signed_in_placeholder(&target.alias);
     let store_changed = revert_placeholder
       || !(target.auth_state == AuthState::LoggedOut
         && target.quota_detail.is_none()
@@ -4805,7 +4805,7 @@ impl SessionManager {
     if store_changed {
       target.auth_state = AuthState::LoggedOut;
       if revert_placeholder {
-        target.alias = "待登录账号".to_string();
+        target.alias = PLACEHOLDER_AWAITING_SIGN_IN.to_string();
       }
       target.quota_detail = None;
       target.quota_text = None;
@@ -5038,8 +5038,8 @@ impl SessionManager {
       } else if let Some(raw_soft) = soft_identity_opt {
         let cleaned = raw_soft.trim();
         if !cleaned.is_empty() && cleaned.len() <= 80 {
-          let should_apply_soft = target.alias == "待登录账号"
-            || (cleaned != "已登录账号" && target.alias != cleaned);
+          let should_apply_soft = is_awaiting_sign_in_placeholder(&target.alias)
+            || (!is_signed_in_placeholder(cleaned) && target.alias != cleaned);
           if should_apply_soft {
             target.alias = cleaned.to_string();
             alias_updated = Some(cleaned.to_string());

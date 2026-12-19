@@ -78,6 +78,7 @@ export function tHtml(source: string, ...values: MessageValue[]): string {
 const CJK_RE = /[\u4e00-\u9fff]/;
 
 const BACKEND_EXACT_EN: Readonly<Record<string, string>> = {
+  "收到 Cue 授权回调，但未匹配到待登录账号，请在对应 Cue 账号下重试或粘贴 Token": "Received a Cue authorization callback, but no account awaiting sign-in matched. Retry under the matching Cue account or paste a token.",
   "每日上限": "Daily limit",
   "每月上限": "Monthly limit",
   "周限额": "Weekly limit",
@@ -428,6 +429,7 @@ const BACKEND_EXACT_EN: Readonly<Record<string, string>> = {
 };
 
 const BACKEND_EXACT_ID: Readonly<Record<string, string>> = {
+  "收到 Cue 授权回调，但未匹配到待登录账号，请在对应 Cue 账号下重试或粘贴 Token": "Callback otorisasi Cue diterima, tetapi tidak ada akun menunggu login yang cocok. Coba lagi di akun Cue yang sesuai atau tempel token.",
   "下载响应重定向到了非 HTTPS 地址": "Unduhan dialihkan ke alamat non-HTTPS",
   "不支持的 Windows 安装包格式": "Format penginstal Windows tidak didukung",
   "仅允许通过 HTTPS 下载更新包": "Paket pembaruan hanya boleh diunduh lewat HTTPS",
@@ -775,6 +777,13 @@ const BACKEND_EXACT_ID: Readonly<Record<string, string>> = {
   "脱敏日志预览（{0} 行 · {1} KB）": "Pratinjau Log Tersanitasi ({0} baris · {1} KB)",
   "控制队列：空闲": "Antrean Kontrol: Menganggur",
   "刷新队列": "Segarkan Antrean",
+  "Missing Gemini sign-in cookie (must contain __Secure-1PSID). Sign in at gemini.google.com in your browser, then import the full Cookie header": "Cookie login Gemini tidak ada (harus berisi __Secure-1PSID). Masuk di gemini.google.com lewat browser, lalu impor header Cookie lengkap",
+  "Gemini session expired or Google security check triggered. Sign in again in your browser and import the full latest Cookie header (not only __Secure-1PSID / __Secure-1PSIDTS)": "Sesi Gemini kedaluwarsa atau pemeriksaan keamanan Google terpicu. Masuk lagi di browser dan impor header Cookie terbaru lengkap (jangan hanya __Secure-1PSID / __Secure-1PSIDTS)",
+  "Could not extract Gemini session token (SNlM0e). Cookie set is incomplete or expired — paste the full Cookie header from a signed-in Gemini browser session, not only __Secure-1PSID / __Secure-1PSIDTS": "Token sesi Gemini (SNlM0e) tidak ditemukan. Set Cookie tidak lengkap/kedaluwarsa — tempel header Cookie lengkap dari sesi Gemini yang sudah login, jangan hanya __Secure-1PSID / __Secure-1PSIDTS",
+  "Gemini session expired. Sign in again in your browser and import the full latest Cookie header": "Sesi Gemini kedaluwarsa. Masuk lagi di browser dan impor header Cookie terbaru lengkap",
+  "Gemini sign-in cookie verified; account status synced": "Cookie login Gemini terverifikasi; status akun tersinkron",
+  "Missing Gemini sign-in cookie (must contain __Secure-1PSID); import the full Cookie header": "Cookie login Gemini tidak ada (harus berisi __Secure-1PSID); impor header Cookie lengkap",
+  "Missing Gemini sign-in cookie (must contain __Secure-1PSID); import the full Cookie header on the account page": "Cookie login Gemini tidak ada (harus berisi __Secure-1PSID); impor header Cookie lengkap di halaman akun",
 };
 
 const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[]) => string]> = [
@@ -943,6 +952,7 @@ function translateBackendFragments(source: string): string {
 
 // Backend quota labels now emit English at source; Indonesian rendering maps here.
 const ENGLISH_LABEL_ID: Readonly<Record<string, string>> = {
+  "Received a Cue authorization callback, but no account awaiting sign-in matched. Retry under the matching Cue account or paste a token.": "Callback otorisasi Cue diterima, tetapi tidak ada akun menunggu login yang cocok. Coba lagi di akun Cue yang sesuai atau tempel token.",
   "Daily credits": "Kredit harian", "Periodic credits": "Kredit periodik",
   "Bonus credits": "Kredit tambahan", "Available credits": "Kredit tersedia",
   "Daily limit": "Batas harian", "Monthly limit": "Batas bulanan",

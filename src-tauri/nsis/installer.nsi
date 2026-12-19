@@ -304,16 +304,24 @@ Function PageReinstall
     !endif
     ${NSD_OnClick} $R3 PageReinstallUpdateSelection
 
-    ; Check the first radio button if this the first time
-    ; we enter this page or if the second button wasn't
-    ; selected the last time we were on this page
-    ${If} $ReinstallPageCheck <> 2
-      SendMessage $R2 ${BM_SETCHECK} ${BST_CHECKED} 0
-    ${Else}
+    ; Default choice (LyxColab data-safety): upgrading/downgrading defaults to
+    ; "don't uninstall" ($R3) so app data is never put at risk by a stray Next
+    ; click. Same-version reinstall keeps "add/reinstall" ($R2) as default.
+    ; A previous explicit selection on this page is respected.
+    ${If} $ReinstallPageCheck = 2
       SendMessage $R3 ${BM_SETCHECK} ${BST_CHECKED} 0
+      ${NSD_SetFocus} $R3
+    ${ElseIf} $ReinstallPageCheck = 1
+      SendMessage $R2 ${BM_SETCHECK} ${BST_CHECKED} 0
+      ${NSD_SetFocus} $R2
+    ${ElseIf} $R0 = 0
+      SendMessage $R2 ${BM_SETCHECK} ${BST_CHECKED} 0
+      ${NSD_SetFocus} $R2
+    ${Else}
+      StrCpy $ReinstallPageCheck 2
+      SendMessage $R3 ${BM_SETCHECK} ${BST_CHECKED} 0
+      ${NSD_SetFocus} $R3
     ${EndIf}
-
-    ${NSD_SetFocus} $R2
     nsDialogs::Show
   ${EndIf}
 FunctionEnd
@@ -372,7 +380,7 @@ Function PageLeaveReinstall
     ${Else}
       ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
-      ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
+      StrCpy $R1 "$R1 /UPDATE" ; reinstall uninstall: never offer/delete app data
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
       StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
       ExecWait '$R1' $0
@@ -460,7 +468,13 @@ Var DeleteAppDataCheckbox
 Var DeleteAppDataCheckboxState
 !define /ifndef WS_EX_LAYOUTRTL         0x00400000
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ConfirmShow
-Function un.ConfirmShow ; Add add a `Delete app data` check box
+Function un.ConfirmShow ; Add a `Delete app data` check box (standalone uninstall only)
+  ; Reinstall/update-initiated uninstall (/UPDATE): hide the checkbox entirely
+  ; and force the state off, so upgrading can never delete app data.
+  ${If} $UpdateMode = 1
+    StrCpy $DeleteAppDataCheckboxState 0
+    Return
+  ${EndIf}
   ; $1 inner dialog HWND
   ; $2 window DPI
   ; $3 style
@@ -491,7 +505,11 @@ Function un.ConfirmShow ; Add add a `Delete app data` check box
 FunctionEnd
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ConfirmLeave
 Function un.ConfirmLeave
-  SendMessage $DeleteAppDataCheckbox ${BM_GETCHECK} 0 0 $DeleteAppDataCheckboxState
+  ${If} $UpdateMode = 1
+    StrCpy $DeleteAppDataCheckboxState 0
+  ${Else}
+    SendMessage $DeleteAppDataCheckbox ${BM_GETCHECK} 0 0 $DeleteAppDataCheckboxState
+  ${EndIf}
 FunctionEnd
 !define MUI_PAGE_CUSTOMFUNCTION_PRE un.SkipIfPassive
 !insertmacro MUI_UNPAGE_CONFIRM

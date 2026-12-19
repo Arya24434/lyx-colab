@@ -31,6 +31,10 @@ impl ProviderId {
     Self("gemini".to_string())
   }
 
+  pub fn dola() -> Self {
+    Self("dola".to_string())
+  }
+
   pub fn api() -> Self {
     Self("api".to_string())
   }
@@ -67,6 +71,10 @@ impl ProviderId {
     self.0 == "gemini"
   }
 
+  pub fn is_dola(&self) -> bool {
+    self.0 == "dola"
+  }
+
   pub fn is_api(&self) -> bool {
     self.0 == "api"
   }
@@ -83,7 +91,7 @@ impl ProviderId {
   pub fn is_builtin(&self) -> bool {
     matches!(
       self.as_str(),
-      "muse" | "hark" | "cue" | "xiaodou" | "dot" | "gemini" | "instinct" | "grok"
+      "muse" | "hark" | "cue" | "xiaodou" | "dot" | "gemini" | "dola" | "instinct" | "grok"
     )
   }
 
@@ -154,7 +162,7 @@ fn builtin_web_provider(id: &str, name: &str, entry: &str, allowed_hosts: &[&str
       name: name.to_string(),
       short_name: name.to_string(),
       enabled: true,
-      status_text: "网页隔离".to_string(),
+      status_text: "Web terisolasi".to_string(),
       entry_url: entry.to_string(),
       homepage_url: entry.to_string(),
       callback_origins: vec![entry_url.origin().ascii_serialization()],
@@ -207,6 +215,15 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
       ],
     },
     builtin_web_provider("instinct", "Instinct", "https://app.instinct.com/", &["instinct.com"]),
+    // Dola: first-class builtin web provider (2026-12-20), formally takes
+    // Xiaodou's slot; Xiaodou stays hidden, code dormant (hide-don't-remove).
+    // No public Dola API exists, so no API-key lane is offered for it.
+    builtin_web_provider(
+      "dola",
+      "Dola",
+      "https://www.dola.com/",
+      &["dola.com", "accounts.google.com"],
+    ),
     builtin_web_provider(
       "grok",
       "Grok Bot",

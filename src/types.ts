@@ -816,6 +816,7 @@ export interface ManagerSnapshot {
   dotBrowserWaitingUuid?: string | null;
   dotOauthAuthorizeUrl?: string | null;
   geminiBrowserWaitingUuid?: string | null;
+  geminiWebviewWaitingUuid?: string | null;
   officialRelayUrl?: string | null;
   officialServerUrl?: string | null;
   protocolCaptureEnabled?: boolean;

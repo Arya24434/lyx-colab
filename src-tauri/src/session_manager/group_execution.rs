@@ -279,7 +279,7 @@ impl SessionManager {
         } else if member_key.provider_id.is_dot() {
           "请先在 Dot 账号页完成系统浏览器 OpenAI 授权"
         } else if member_key.provider_id.is_gemini() {
-          "缺少 Gemini 登录 Cookie（需包含 __Secure-1PSID），请在账号页导入 Cookie"
+          "Missing Gemini sign-in cookie (must contain __Secure-1PSID); import the full Cookie header on the account page"
         } else if member_key.provider_id.is_xiaodou() {
           "未读取到小豆登录 Cookie，请重新登录或导入 Cookie"
         } else if member_key.provider_id.is_muse() {
@@ -460,7 +460,7 @@ impl SessionManager {
         },
       }
     } else {
-      let muse_group_title = format!("LyxColab群聊 · {group_name}");
+      let muse_group_title = format!("LyxColab group · {group_name}");
       self
         .send_muse_group_protocol_with_tracking(
           &base_key,

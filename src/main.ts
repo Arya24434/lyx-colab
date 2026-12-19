@@ -13,9 +13,42 @@ function localizeProviderShortName(prov: Pick<ProviderInfo, "shortName"> | null 
   return raw ? t(raw) : "";
 }
 
+// Placeholder aliases: backend stores an English sentinel; legacy stores may
+// still hold the Chinese sentinel. Display always follows app language.
+const PLACEHOLDER_ALIAS_KEYS: Readonly<Record<string, string>> = {
+  "待登录账号": "Account awaiting sign-in",
+  "Account awaiting sign-in": "Account awaiting sign-in",
+  "已登录账号": "Signed-in account",
+  "Signed-in account": "Signed-in account",
+  "自定义账号": "Custom account",
+  "Custom account": "Custom account",
+};
+
+function isPlaceholderAlias(alias: string | null | undefined, key: string): boolean {
+  return PLACEHOLDER_ALIAS_KEYS[(alias ?? "").trim()] === key;
+}
+
 function localizeAccountAlias(alias: string | null | undefined): string {
   const clean = (alias ?? "").trim();
-  return clean === "已登录账号" ? t("已登录账号") : (alias ?? "");
+  const key = PLACEHOLDER_ALIAS_KEYS[clean];
+  if (key) return t(key);
+  const numbered = clean.match(/^(?:账号|Account) (\d+)$/);
+  if (numbered) return t("Account {0}", numbered[1]);
+  return alias ?? "";
+}
+
+// Built-in prompt template titles stored by older versions in Chinese.
+const BUILTIN_TEMPLATE_TITLE_KEYS: Readonly<Record<string, string>> = {
+  "总结核心要点": "Summarize key points",
+  "中英专业翻译": "Professional translation",
+  "代码审查与优化": "Code review & optimization",
+  "润色与精简表达": "Polish & tighten wording",
+};
+
+function localizeTemplateTitle(title: string | null | undefined): string {
+  const clean = (title ?? "").trim();
+  const key = BUILTIN_TEMPLATE_TITLE_KEYS[clean] ?? clean;
+  return key ? t(key) : "";
 }
 
 // LyxColab phone-home policy — SINGLE SOURCE OF TRUTH (owner decision 2026-12-19).
@@ -546,6 +579,7 @@ type ModalMode =
       providerPresetDraft: string;
       supportsVisionDraft: boolean;
       enableComputerUseDraft: boolean;
+      apiKeyGuide?: ApiKeyGuideId;
       fetchedModels: string[];
       fetchingModels?: boolean;
       error?: string;
@@ -1854,8 +1888,8 @@ const BRAIN_MODEL_PRESETS: Array<{
     presetId: "deepseek",
     label: "DeepSeek",
     name: "Otak Bawaan",
-    baseUrl: "https://api.deepseek.com/v1",
-    model: "deepseek-chat",
+    baseUrl: "https://api.deepseek.com",
+    model: "deepseek-flash",
     supportsVision: false,
   },
   {
@@ -1895,8 +1929,8 @@ const EXTERNAL_AGENT_PRESETS: Array<{
     label: "DeepSeek",
     kind: "openai_api",
     name: "DeepSeek",
-    baseUrl: "https://api.deepseek.com/v1",
-    model: "deepseek-chat",
+    baseUrl: "https://api.deepseek.com",
+    model: "deepseek-flash",
     command: "",
     args: "",
     supportsVision: false,
@@ -1958,6 +1992,121 @@ const EXTERNAL_AGENT_PRESETS: Array<{
   },
 ];
 
+// LyxColab API-key lanes (Gemini pattern generalised 2026-12-20): one shared
+// guide component, per-provider config. Only providers with a real official
+// API get a button — Dola/Meta AI have none, so they never appear here.
+// Paid copy is honest: only the Gemini API has a free tier.
+type ApiKeyGuideId = "gemini" | "openai" | "deepseek" | "claude-openrouter";
+interface ApiKeyGuideConfig {
+  presetId: string;
+  memberName: string;
+  consoleUrl: string;
+  consoleLabel: string;
+  titleKey: string;
+  openButtonKey: string;
+  stepKeys: string[];
+  noteKeys: string[];
+}
+const API_KEY_GUIDES: Record<ApiKeyGuideId, ApiKeyGuideConfig> = {
+  gemini: {
+    presetId: "gemini",
+    memberName: "Gemini API",
+    consoleUrl: "https://aistudio.google.com/apikey",
+    consoleLabel: "aistudio.google.com/apikey",
+    titleKey: "Cara mendapatkan API key Gemini:",
+    openButtonKey: "Buka Google AI Studio",
+    stepKeys: [
+      "Klik Buka Google AI Studio di bawah, lalu masuk dengan akun Google.",
+      "Setujui syarat jika diminta. Pengguna baru biasanya langsung mendapat proyek dan kunci bawaan.",
+      "Klik Create API key, pilih proyek (atau buat proyek baru), lalu klik Create key.",
+      "Salin kuncinya, tempel di kolom API Key di bawah, lalu klik + Simpan agen.",
+    ],
+    noteKeys: [
+      "Lane resmi, terpisah dari akun Gemini web. Tier gratis tidak perlu kartu; kuota mengikuti proyek kunci. Jika diminta verifikasi proyek (QR), ikuti petunjuk AI Studio.",
+    ],
+  },
+  openai: {
+    presetId: "openai",
+    memberName: "ChatGPT API",
+    consoleUrl: "https://platform.openai.com/api-keys",
+    consoleLabel: "platform.openai.com/api-keys",
+    titleKey: "Cara mendapatkan API key OpenAI (ChatGPT):",
+    openButtonKey: "Buka OpenAI Platform",
+    stepKeys: [
+      "Klik Buka OpenAI Platform di bawah, lalu masuk dengan akun OpenAI.",
+      "Isi saldo dulu di menu Billing: lane API ini berbayar, isi ulang minimum $5. Langganan ChatGPT tidak membayar API.",
+      "Klik Create new secret key, beri nama, lalu klik Create secret key.",
+      "Salin kuncinya (hanya tampil sekali), tempel di kolom API Key di bawah, lalu klik + Simpan agen.",
+    ],
+    noteKeys: [
+      "Lane resmi berbayar, terpisah dari akun ChatGPT web. Hanya API Gemini yang punya tier gratis; lane ini perlu saldo.",
+    ],
+  },
+  deepseek: {
+    presetId: "deepseek",
+    memberName: "DeepSeek API",
+    consoleUrl: "https://platform.deepseek.com/api_keys",
+    consoleLabel: "platform.deepseek.com/api_keys",
+    titleKey: "Cara mendapatkan API key DeepSeek:",
+    openButtonKey: "Buka DeepSeek Platform",
+    stepKeys: [
+      "Klik Buka DeepSeek Platform di bawah, lalu masuk dengan akun DeepSeek.",
+      "Isi saldo dulu (Top up): lane API ini berbayar prabayar, termasuk yang termurah. Chat DeepSeek gratis tidak membayar API.",
+      "Buka halaman API keys, klik Create new API key, beri nama, lalu buat kuncinya.",
+      "Salin kuncinya, tempel di kolom API Key di bawah, lalu klik + Simpan agen.",
+    ],
+    noteKeys: [
+      "Lane resmi berbayar prabayar, terpisah dari akun DeepSeek web. Hanya API Gemini yang punya tier gratis; lane ini perlu saldo.",
+    ],
+  },
+  "claude-openrouter": {
+    presetId: "openrouter",
+    memberName: "Claude API (OpenRouter)",
+    consoleUrl: "https://openrouter.ai/keys",
+    consoleLabel: "openrouter.ai/keys",
+    titleKey: "Cara mendapatkan API key Claude via OpenRouter:",
+    openButtonKey: "Buka OpenRouter Keys",
+    stepKeys: [
+      "Klik Buka OpenRouter Keys di bawah, lalu masuk atau daftar akun OpenRouter.",
+      "Isi kredit dulu di menu Credits: model Claude berbayar per token. Langganan Claude tidak membayar API ini.",
+      "Klik Create Key, beri nama dan batas kredit, lalu buat kuncinya.",
+      "Salin kuncinya (hanya tampil sekali), tempel di kolom API Key di bawah, lalu klik + Simpan agen.",
+    ],
+    noteKeys: [
+      "Lane resmi berbayar lewat OpenRouter, terpisah dari akun Claude web. Hanya API Gemini yang punya tier gratis; lane ini perlu kredit.",
+    ],
+  },
+};
+function apiGuideForProvider(provider?: ProviderInfo | null): ApiKeyGuideId | null {
+  if (!provider) return null;
+  if (provider.id === "gemini") return "gemini";
+  if (provider.id === "dot") return "openai";
+  const hay = `${provider.name} ${provider.entryUrl}`.toLowerCase();
+  if (hay.includes("chatgpt.com") || hay.includes("openai.com")) return "openai";
+  if (hay.includes("deepseek.com")) return "deepseek";
+  if (hay.includes("claude.ai")) return "claude-openrouter";
+  return null;
+}
+function apiGuideForPresetName(name: string): ApiKeyGuideId | null {
+  if (name === "ChatGPT") return "openai";
+  if (name === "DeepSeek") return "deepseek";
+  if (name === "Claude") return "claude-openrouter";
+  if (name === "Gemini") return "gemini";
+  return null;
+}
+function isWebLaneProvider(provider?: ProviderInfo | null): boolean {
+  if (!provider) return false;
+  return Boolean(provider.isCustom) || ["dola", "grok", "instinct"].includes(provider.id);
+}
+// Web-lane sign-in guidance: the session is born inside the isolated
+// WebView; the Google button is the trap (external browser, cannot return).
+function webLaneGuidanceHtml(): string {
+  return `<div class="modal-hint web-lane-guidance">${tHtml("Masuk langsung di jendela aplikasi ini dengan email / nomor HP. Tombol Continue with Google membuka browser eksternal dan tidak bisa kembali otomatis — hindari tombol itu di sini.")}</div>`;
+}
+function apiKeyButtonHtml(guide: ApiKeyGuideId, cls: string): string {
+  return `<button class="${cls}" data-api-key-guide="${guide}" type="button">${tHtml("Pakai API Key")}</button>`;
+}
+
 const ICON_REFRESH = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>`;
 const ICON_EDIT = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
 const ICON_TRASH = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
@@ -2000,12 +2149,11 @@ const ICON_NOTEBOOK_SM = `<svg width="13" height="13" viewBox="0 0 24 24" fill="
 
 const CUSTOM_SITE_PRESETS: Array<{ name: string; shortName: string; entryUrl: string; allowedHosts: string }> = [
   { name: "ChatGPT", shortName: "GPT", entryUrl: "https://chatgpt.com/", allowedHosts: "auth.openai.com, openai.com" },
-  { name: "Dola", shortName: "Dola", entryUrl: "https://www.dola.com/", allowedHosts: "accounts.google.com" },
   { name: "Meta AI", shortName: "Meta", entryUrl: "https://www.meta.ai/", allowedHosts: "accounts.google.com" },
   { name: "Claude", shortName: "Claude", entryUrl: "https://claude.ai/", allowedHosts: "accounts.google.com" },
   { name: "Gemini", shortName: "Gemini", entryUrl: "https://gemini.google.com/", allowedHosts: "accounts.google.com" },
   { name: "DeepSeek", shortName: "DS", entryUrl: "https://chat.deepseek.com/", allowedHosts: "" },
-  { name: "Kimi", shortName: "Kimi", entryUrl: "https://kimi.moonshot.cn/", allowedHosts: "kimi.com" },
+  { name: "Kimi", shortName: "Kimi", entryUrl: "https://www.kimi.ai/", allowedHosts: "kimi.ai, accounts.google.com" },
   { name: "Grok", shortName: "Grok", entryUrl: "https://grok.com/", allowedHosts: "x.ai, accounts.x.ai" },
 ];
 
@@ -2092,7 +2240,7 @@ function searchAllMessages(state: ManagerSnapshot, rawQuery: string, limit = 24)
     const acc = accMap.get(`${pid}:${dc.accountUuid}`);
     const ext = extMap.get(dc.accountUuid);
     const prov = provMap.get(pid);
-    const title = acc?.alias || ext?.name || dc.accountUuid;
+    const title = (acc ? localizeAccountAlias(acc.alias) : "") || ext?.name || dc.accountUuid;
     const badge = prov?.shortName || pid;
 
     for (let i = dc.messages.length - 1; i >= 0; i -= 1) {
@@ -3640,7 +3788,7 @@ function showInlineNotice(text: string): void {
 
 function scheduleDesktopNoticeDismiss(text: string): void {
   clearDesktopNoticeTimer();
-  const isErr = /失败|错误|异常|拒绝|无法|失效|超时|failed|error|denied|invalid|expired|timeout|forbidden/i.test(text);
+  const isErr = /失败|错误|异常|拒绝|无法|失效|超时|gagal|ditutup|habis|belum terverifikasi|failed|error|denied|invalid|expired|timeout|forbidden/i.test(text);
   const delayMs = isErr ? 5000 : 2800;
   desktopNoticeTimer = window.setTimeout(() => {
     desktopNoticeTimer = undefined;
@@ -3670,7 +3818,7 @@ function renderDesktopNoticeToast(state: ManagerSnapshot): string {
   const rawText = state.notice?.trim();
   if (!rawText) return "";
   const text = tBackend(rawText);
-  const isErr = /失败|错误|异常|拒绝|无法|失效|超时|failed|error|denied|invalid|expired|timeout|forbidden/i.test(rawText);
+  const isErr = /失败|错误|异常|拒绝|无法|失效|超时|gagal|ditutup|habis|belum terverifikasi|failed|error|denied|invalid|expired|timeout|forbidden/i.test(rawText);
   return `
     <div id="wx-top-toast" class="wx-top-toast ${isErr ? "is-error" : "is-info"}" role="status" aria-live="polite">
       <span class="wx-top-toast-dot" aria-hidden="true"></span>
@@ -4124,7 +4272,7 @@ function renderGroupAvatarGrid(
       if (avUrl) {
         return `<span class="wx-gg-cell"><img src="${escapeHtml(avUrl)}" alt="" /></span>`;
       }
-      const ch = Array.from((meta.alias || "A").trim())[0] || "A";
+      const ch = Array.from(localizeAccountAlias(meta.alias || "A").trim())[0] || "A";
       const pid = m.providerId;
       const tone =
         pid === "cue"
@@ -4698,8 +4846,8 @@ const REMOVED_PROVIDER_IDS = new Set(["hark"]);
 const PROVIDER_VISIBILITY_STORAGE_KEY = "lyxcolab_provider_visibility_v1";
 const DEFAULT_PROVIDER_VISIBILITY: Record<string, ProviderVisibility> = {
   muse: "show", cue: "show",           // Native lane, main characters
-  gemini: "more", grok: "more",        // Gemini native test behind Lainnya; Grok web
-  instinct: "hidden", dot: "hidden", xiaodou: "hidden", // hidden for now (Xiaodou pending Dola)
+  gemini: "more", grok: "more", dola: "more", // Gemini native test + Dola web behind Lainnya; Grok web
+  instinct: "hidden", dot: "hidden", xiaodou: "hidden", // hidden (Xiaodou replaced by Dola builtin)
 };
 let providerVisibility: Record<string, ProviderVisibility> = (() => {
   try {
@@ -5046,7 +5194,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
     const isAlertSub = presence.state === "offline" || presence.state === "limited";
     let preview = lightweight ? t("⚡ 轻量原生对话") : t("网页隔离会话");
     if (presence.state === "offline") {
-      preview = pageError ? tBackend(pageError) : t("登录态失效，请重登");
+      preview = pageError ? tBackend(pageError) : acc.autoAlias ? t("尚未登录，点击前往登录") : t("登录态失效，请重登");
     } else if (presence.state === "limited" && !lastDirect) {
       preview = t("已限额{0}", presence.resetText ? ` · ${presence.resetText}` : "");
     } else if (lastDirect) {
@@ -5535,7 +5683,7 @@ function renderDesktopPoolsTab(state: ManagerSnapshot, query: string): string {
                         bound.length > 0
                           ? `<div class="wx-pool-accounts">${bound
                               .slice(0, 4)
-                              .map((a) => `<span class="wx-pool-acc-chip">${escapeHtml(a.alias)}</span>`)
+                              .map((a) => `<span class="wx-pool-acc-chip">${escapeHtml(localizeAccountAlias(a.alias))}</span>`)
                               .join("")}${bound.length > 4 ? `<span class="wx-pool-acc-chip">+${bound.length - 4}</span>` : ""}</div>`
                           : ""
                       }
@@ -5555,7 +5703,7 @@ function renderDesktopPoolsTab(state: ManagerSnapshot, query: string): string {
                  <div class="wx-contact-row" data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}">
                    <div class="wx-contact-avatar"><span>${escapeHtml(computeAvatarText(a))}</span></div>
                    <div class="wx-contact-meta">
-                     <div class="wx-contact-name">${escapeHtml(a.alias)}</div>
+                     <div class="wx-contact-name">${escapeHtml(localizeAccountAlias(a.alias))}</div>
                      <div class="wx-contact-sub">${escapeHtml(a.proxyUrl || "")}</div>
                    </div>
                  </div>
@@ -5735,7 +5883,7 @@ function renderDesktopDetailDrawer(
       .map((m) => {
         const meta = resolveMemberMeta(state, m);
         const val = `${m.providerId}::${m.uuid}`;
-        return `<option value="${escapeHtml(val)}" ${drawerTaskOwnerDraft === val ? "selected" : ""}>${escapeHtml(meta.alias)} (${escapeHtml(meta.providerShort)})</option>`;
+        return `<option value="${escapeHtml(val)}" ${drawerTaskOwnerDraft === val ? "selected" : ""}>${escapeHtml(localizeAccountAlias(meta.alias))} (${escapeHtml(meta.providerShort)})</option>`;
       })
       .join("");
     const taskCardsHtml = filteredCards
@@ -5827,7 +5975,7 @@ function renderDesktopDetailDrawer(
                 const memberAttr = isExternalProviderId(m.providerId)
                   ? `data-desktop-ext-id="${escapeHtml(m.uuid)}"`
                   : `data-provider-id="${escapeHtml(m.providerId)}" data-switch-uuid="${escapeHtml(m.uuid)}"`;
-                const ch = Array.from((meta.alias || "A").trim())[0] || "A";
+                const ch = Array.from(localizeAccountAlias(meta.alias || "A").trim())[0] || "A";
                 const accRec = !isExternalProviderId(m.providerId) ? findAccountRecord(state, m) : undefined;
                 const mPresence = accRec ? resolveAccountPresence(state, accRec) : null;
                 return `
@@ -5839,7 +5987,7 @@ function renderDesktopDetailDrawer(
                       })()}
                       ${mPresence ? renderPresencePip(mPresence) : ""}
                     </span>
-                    <span class="wx-drawer-grid-name">${escapeHtml(meta.alias)}</span>
+                    <span class="wx-drawer-grid-name">${escapeHtml(localizeAccountAlias(meta.alias))}</span>
                   </button>
                 `;
               })
@@ -5991,6 +6139,7 @@ function renderDesktopDetailDrawer(
             acc.providerId === "dot"
               ? `<button id="dot-browser-login-btn" class="wx-drawer-btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("重新授权登录")}</button>
                  <button id="dot-toggle-paste-btn" class="wx-drawer-btn" type="button">${tHtml("粘贴回调 / Token")}</button>
+                 ${apiKeyButtonHtml("openai", "wx-drawer-btn")}
                  <button id="dot-logout-btn" class="wx-drawer-btn danger" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("退出当前账号")}</button>`
               : ""
           }
@@ -5998,9 +6147,13 @@ function renderDesktopDetailDrawer(
             acc.providerId === "gemini"
               ? `<button id="gemini-open-browser-btn" class="wx-drawer-btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("在外部浏览器打开")}</button>
                  <button id="gemini-toggle-paste-btn" class="wx-drawer-btn" type="button">${tHtml("导入 / 更新 Cookie")}</button>
+                 <button class="wx-drawer-btn gemini-webview-login-btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("Masuk ulang via WebView")}</button>
+                 <button class="wx-drawer-btn" data-api-key-guide="gemini" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("Pakai API Key")}</button>
                  <button id="gemini-logout-btn" class="wx-drawer-btn danger" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("退出当前账号")}</button>`
               : ""
           }
+          ${acc.providerId === "cue" ? `<div class="modal-hint web-lane-guidance">${tHtml("Setelah login berhasil di browser, klik Open Cue — kamu akan kembali ke LyxColab.")}</div>` : ""}
+          ${isWebLaneProvider(prov) ? `${webLaneGuidanceHtml()}${apiGuideForProvider(prov) ? apiKeyButtonHtml(apiGuideForProvider(prov)!, "wx-drawer-btn") : ""}` : ""}
           <button class="wx-drawer-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("移除该账号")}</button>
         </div>
       </div>
@@ -6626,7 +6779,7 @@ function resolveMemberMeta(
   const loggedOut = !acc || (!isCustomProviderId(key.providerId) && acc.authState === "logged_out");
   const { roleUid } = key.providerId === "cue" ? parseCueRoleUuid(key.uuid) : { roleUid: null };
   const cueRole = roleUid ? (acc?.cueAgents ?? []).find((p) => p.agentUid === roleUid) : undefined;
-  const baseAlias = acc?.alias ?? key.uuid.slice(0, 6);
+  const baseAlias = acc ? localizeAccountAlias(acc.alias) : key.uuid.slice(0, 6);
   const displayAlias = cueRole?.name ? `${cueRole.name}·${baseAlias}` : baseAlias;
   return {
     key,
@@ -6896,7 +7049,7 @@ function renderMemberAvatarNode(
   }
   const avUrl = resolveAccountAvatarUrl(acc);
   const cls = acc ? acc.providerId : "custom";
-  const initial = Array.from((acc?.alias || fallbackName).trim())[0]?.toUpperCase() || "#";
+  const initial = Array.from(localizeAccountAlias(acc?.alias || fallbackName).trim())[0]?.toUpperCase() || "#";
   if (avUrl) {
     return `<div class="avatar has-photo ${escapeHtml(extraClass)}"><img src="${escapeHtml(avUrl)}" class="avatar-photo" alt="" draggable="false" data-avatar-fallback="${escapeHtml(initial)}" /></div>`;
   }
@@ -7819,6 +7972,11 @@ async function setModal(
     document.querySelector<HTMLInputElement>("#modal-shortcut-input")?.focus();
   } else if (next.kind === "remove" || next.kind === "delete-group") {
     document.querySelector<HTMLButtonElement>("#modal-confirm-btn")?.focus();
+  } else if (next.kind === "provider-manager" || next.kind === "saluran") {
+    // No input to land on: focus the safe close action so keyboard
+    // focus starts inside the modal (highlighted), not on <body>
+    // with Tab walking the topbar behind the backdrop (Arya, 2026-12-20).
+    document.querySelector<HTMLButtonElement>("#modal-cancel-btn")?.focus();
   }
 }
 
@@ -9455,6 +9613,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             </label>
           ` : ""}
           ${cookieInfo ? `<div class="cookie-detail-box ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.detailText)}</span></div>` : ""}
+          ${isWebLaneProvider(targetProvider) ? `${webLaneGuidanceHtml()}${apiGuideForProvider(targetProvider) ? `<div class="cue-stage-actions">${apiKeyButtonHtml(apiGuideForProvider(targetProvider)!, "btn")}</div>` : ""}` : ""}
+          ${targetProviderId === "cue" ? `<div class="modal-hint web-lane-guidance">${tHtml("Setelah login berhasil di browser, klik Open Cue — kamu akan kembali ke LyxColab.")}</div>` : ""}
           ${isBatch ? `
             <div class="cookie-import-section">
               <div class="setting-field-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
@@ -9473,7 +9633,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   ${accountModal.batchResult.results
                     .filter((r) => !r.ok)
                     .slice(0, 6)
-                    .map((r) => `<div style="font-size:11.5px;">#${r.index + 1} ${escapeHtml(r.alias)}：${escapeHtml(tBackend(r.error || "导入失败"))}</div>`)
+                    .map((r) => `<div style="font-size:11.5px;">#${r.index + 1} ${escapeHtml(localizeAccountAlias(r.alias))}：${escapeHtml(tBackend(r.error || "导入失败"))}</div>`)
                     .join("")}
                 </div>
               ` : ""}
@@ -9794,7 +9954,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <div class="role-row">
               <div class="role-member-meta">
                 ${renderMemberAvatarNode(state, meta.acc, meta.alias, "mini", meta.ext?.kind)}
-                <span class="role-member-name">${escapeHtml(meta.alias)}</span>
+                <span class="role-member-name">${escapeHtml(localizeAccountAlias(meta.alias))}</span>
                 <span class="group-provider-tag">${escapeHtml(meta.providerShort)}</span>
               </div>
               <input
@@ -9858,7 +10018,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               const meta = resolveMemberMeta(state, m);
               const val = `${m.providerId}::${m.uuid}`;
               const sel = sameAccountKey(st.member, m) ? "selected" : "";
-              return `<option value="${escapeHtml(val)}" ${sel}>${escapeHtml(meta.alias)} (${escapeHtml(meta.providerShort)})</option>`;
+              return `<option value="${escapeHtml(val)}" ${sel}>${escapeHtml(localizeAccountAlias(meta.alias))} (${escapeHtml(meta.providerShort)})</option>`;
             })
             .join("");
           return `
@@ -10653,7 +10813,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <input id="ext-agent-url-input" class="modal-input" maxlength="260" placeholder="${tHtml("Base URL（例如 https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1）")}" value="${escapeHtml(eModal.baseUrlDraft)}" ${saving ? "disabled" : ""} />
           <input id="ext-agent-key-input" class="modal-input" maxlength="512" type="password" placeholder="${tHtml("API Key（本机 Ollama 可留空）")}" value="${escapeHtml(eModal.apiKeyDraft)}" ${saving ? "disabled" : ""} />
           <div class="ext-model-row">
-            <input id="ext-agent-model-input" class="modal-input" maxlength="120" placeholder="${tHtml("模型名称（例如 gpt-4o / deepseek-chat / qwen2.5:14b）")}" value="${escapeHtml(eModal.modelDraft)}" ${saving ? "disabled" : ""} />
+            <input id="ext-agent-model-input" class="modal-input" maxlength="120" placeholder="${tHtml("模型名称（例如 gpt-4o / deepseek-flash / qwen2.5:14b）")}" value="${escapeHtml(eModal.modelDraft)}" ${saving ? "disabled" : ""} />
             <button id="ext-agent-fetch-models-btn" class="mini-btn" type="button" ${saving || fetchingModels ? "disabled" : ""}>${fetchingModels ? t("拉取中...") : t("拉取模型")}</button>
           </div>
           ${modelOptionsHtml}
@@ -10686,6 +10846,13 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <span class="skill-presets-label">${tHtml("快速填充：")}</span>
             ${presetsHtml}
           </div>
+          ${eModal.apiKeyGuide ? (() => { const g = API_KEY_GUIDES[eModal.apiKeyGuide]; return `<div class="modal-hint gemini-api-guide">
+            <div class="gemini-api-guide-title">${tHtml(g.titleKey)} <button class="mini-link-btn gemini-api-studio-link" data-api-console-url="${g.consoleUrl}" type="button">${g.consoleLabel}</button></div>
+            <ol>${g.stepKeys.map((k) => `<li>${tHtml(k)}</li>`).join("")}</ol>
+            ${g.noteKeys.map((k) => `<div>${tHtml(k)}</div>`).join("")}
+            <div>${tHtml("Kunci hanya disimpan lokal di aplikasi ini. Jangan bagikan kunci ke siapa pun.")}</div>
+            <button class="mini-link-btn" data-api-console-url="${g.consoleUrl}" type="button">${tHtml(g.openButtonKey)}</button>
+          </div>`; })() : ""}
           <div class="skill-editor-box">
             <div class="ext-form-head">
               <span class="skill-editor-title">${eModal.editingId ? t("编辑成员") : t("新增直连成员")}</span>
@@ -11065,7 +11232,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         return rank(a.id) - rank(b.id);
       })
       .map((p) => rowHtml(p.id, localizeProviderShortName(p), providerLaneOf(state, p.id),
-        (p.id === "xiaodou" ? "Sembunyi — menunggu pengganti Dola" : p.id === "muse" || p.id === "cue" ? "Platform native · kuota + colab grup" : "Web terisolasi · tumpuk akun")
+        (p.id === "xiaodou" ? "Sembunyi — digantikan Dola" : p.id === "dola" ? "Web terisolasi · pengganti Xiaodou" : p.id === "muse" || p.id === "cue" ? "Platform native · kuota + colab grup" : "Web terisolasi · tumpuk akun")
         + (accountCountOf(p.id) > 0
             ? ` · ${accountCountOf(p.id)} akun tersimpan${getProviderVisibility(p.id) === "sembunyi" ? " (tidak tampil di menu mana pun; data aman, tampilkan lagi untuk akses)" : ""}`
             : ""), false))
@@ -11074,18 +11241,24 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       .map((cp) => rowHtml(cp.id, cp.name, "web", cp.entryUrl, true)).join("");
     const galleryHtml = `
       <div class="lyx-gallery-grid">
-        ${CUSTOM_SITE_PRESETS.map((preset, idx) => `
-          <button class="lyx-gallery-card" data-gallery-preset="${idx}" type="button" ${pm.saving ? "disabled" : ""}>
-            <span class="lyx-gallery-name">${escapeHtml(preset.name)}</span>
-            <span class="lyx-gallery-sub">Web · ${escapeHtml(preset.entryUrl.replace("https://", ""))}</span>
+        ${CUSTOM_SITE_PRESETS.map((preset, idx) => { const g = apiGuideForPresetName(preset.name); return `
+          <div class="lyx-gallery-card">
+            <button class="lyx-gallery-main" data-gallery-preset="${idx}" type="button" ${pm.saving ? "disabled" : ""}>
+              <span class="lyx-gallery-name">${escapeHtml(preset.name)}</span>
+              <span class="lyx-gallery-sub">Web · ${escapeHtml(preset.entryUrl.replace("https://", ""))}</span>
+              <span class="lyx-gallery-add">+ Tambah</span>
+            </button>
+            ${g ? apiKeyButtonHtml(g, "mini-btn lyx-gallery-api") : ""}
+          </div>`; }).join("")}
+        <div class="lyx-gallery-card">
+          <button class="lyx-gallery-main" data-gallery-custom="1" type="button">
+            <span class="lyx-gallery-name">Situs lain</span>
+            <span class="lyx-gallery-sub">Web · URL HTTPS apa pun</span>
             <span class="lyx-gallery-add">+ Tambah</span>
-          </button>`).join("")}
-        <button class="lyx-gallery-card" data-gallery-custom="1" type="button">
-          <span class="lyx-gallery-name">Situs lain</span>
-          <span class="lyx-gallery-sub">Web · URL HTTPS apa pun</span>
-          <span class="lyx-gallery-add">+ Tambah</span>
-        </button>
-      </div>`;
+          </button>
+        </div>
+      </div>
+      ${webLaneGuidanceHtml()}`;
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card group-knowledge-modal-card">
@@ -11285,6 +11458,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <div class="modal-card group-knowledge-modal-card">
           <div class="modal-title">${tHtml("自定义隔离网页站点")}</div>
           <div class="modal-desc">${tHtml("添加任意 AI 网站（需 HTTPS），享受多号 Cookie 隔离与独立代理路由。")}</div>
+          ${webLaneGuidanceHtml()}
           <div class="skill-presets-row custom-site-presets">
             <span class="skill-presets-label">${tHtml("常用站点预设：")}</span>
             ${CUSTOM_SITE_PRESETS.map(
@@ -11353,7 +11527,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                       <div class="tpl-item-main">
                         <div class="tpl-item-head">
                           <code class="tpl-shortcut">/${escapeHtml(t.shortcut)}</code>
-                          <span class="tpl-title">${escapeHtml(t.title)}</span>
+                          <span class="tpl-title">${escapeHtml(localizeTemplateTitle(t.title))}</span>
                         </div>
                         <div class="tpl-preview">${escapeHtml(t.content)}</div>
                       </div>
@@ -11788,7 +11962,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     for (const acc of state.accounts) {
       if (!isProviderVisibleIn(acc.providerId, "command-palette")) continue;
       const prov = state.providers.find((p) => p.id === acc.providerId);
-      const label = `${acc.alias || acc.uuid} (${prov?.shortName || acc.providerId})`;
+      const label = `${localizeAccountAlias(acc.alias) || acc.uuid} (${prov?.shortName || acc.providerId})`;
       if (!q || label.toLowerCase().includes(q)) {
         items.push({
           label,
@@ -12115,7 +12289,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
   return `
     <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
       <div class="modal-card">
-        <div class="modal-title">${tHtml("移除「{0}」", escapeHtml(modal.account.alias))}</div>
+        <div class="modal-title">${tHtml("移除「{0}」", escapeHtml(localizeAccountAlias(modal.account.alias)))}</div>
         <div class="modal-desc">${tHtml("将关闭该视图并彻底清除本机独立浏览资料（Cookie 与存储）。云端账号及历史对话仍由官方保留。")}</div>
         <div class="modal-footer">
           <button id="modal-cancel-btn" class="btn" type="button">${tHtml("取消")}</button>
@@ -12203,12 +12377,12 @@ function renderAccountRowHtml(
   if (switching && !hasDetail && !hasPageError) {
     compactSubHtml = `<div class="account-sub loading-text"><span class="quota-label-text">${tHtml("正在加载…")}</span></div>`;
   } else if (isLoggedOut) {
-    const loginHint = active
-      ? isMobile
-        ? t("登录已失效，点击进入重新登录")
-        : t("登录已失效，请在右侧重新登录")
-      : acc.autoAlias
-        ? t("尚未登录，点击前往登录")
+    const loginHint = acc.autoAlias
+      ? t("尚未登录，点击前往登录")
+      : active
+        ? isMobile
+          ? t("登录已失效，点击进入重新登录")
+          : t("登录已失效，请在右侧重新登录")
         : t("登录已失效，点击重新登录");
     compactSubHtml = `<div class="account-sub auth-logged-out"><span class="auth-dot-inline"></span><span class="quota-label-text">${loginHint}</span></div>`;
   } else if (hasPageError) {
@@ -12271,7 +12445,7 @@ function renderAccountRowHtml(
     !hasPageError &&
     acc.authState === "authenticated" &&
     acc.autoAlias &&
-    acc.alias === "已登录账号";
+    isPlaceholderAlias(acc.alias, "Signed-in account");
 
   return `
     <div class="${rowClass}" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}" ${!isMobile && canReorder ? `draggable="true"` : ""}>
@@ -12479,7 +12653,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
     const sidebarQuota = buildSidebarQuotaSummary(acc, presence, quotaState);
     let preview = lightweight ? t("⚡ 轻量原生对话") : t("网页隔离会话");
     if (presence.state === "offline") {
-      preview = pageError ? tBackend(pageError) : t("登录态失效，请重登");
+      preview = pageError ? tBackend(pageError) : acc.autoAlias ? t("尚未登录，点击前往登录") : t("登录态失效，请重登");
     } else if (presence.state === "limited" && !lastMsg) {
       preview = t("已限额{0}", presence.resetText ? ` · ${presence.resetText}` : "");
     } else if (lastMsg) {
@@ -13953,7 +14127,7 @@ function renderNativeDirectStageCard(
             <span>${tHtml("导入 / 更新 Gemini Cookie")}</span>
             <button id="gemini-toggle-paste-btn" class="mini-link-btn" type="button">${tHtml("收起")}</button>
           </div>
-          <textarea id="gemini-cookie-input" class="modal-textarea compact-cookie-textarea" rows="3" placeholder="${tHtml("粘贴包含 __Secure-1PSID / __Secure-1PSIDTS 的 Cookie（Header / Netscape / JSON）")}" ${cueStageBusy ? "disabled" : ""}>${escapeHtml(geminiCookieDraft)}</textarea>
+          <textarea id="gemini-cookie-input" class="modal-textarea compact-cookie-textarea" rows="3" placeholder="${tHtml("粘贴完整 Cookie 请求头（Header / Netscape / JSON），需含 __Secure-1PSID / __Secure-1PSIDTS，不要只粘贴这两项")}" ${cueStageBusy ? "disabled" : ""}>${escapeHtml(geminiCookieDraft)}</textarea>
           <div class="cue-token-actions">
             <button id="gemini-import-cookie-btn" class="btn mini-test-btn" type="button" ${cueStageBusy ? "disabled" : ""}>${cueStageBusy ? t("验证中...") : t("验证并更新")}</button>
           </div>
@@ -14158,7 +14332,9 @@ function renderNativeDirectStageCard(
   }
 
   if (isGemini) {
-    const isWaiting = state.geminiBrowserWaitingUuid === acc.uuid;
+    const isBrowserWaiting = state.geminiBrowserWaitingUuid === acc.uuid;
+    const isWebviewWaiting = state.geminiWebviewWaitingUuid === acc.uuid;
+    const isWaiting = isBrowserWaiting || isWebviewWaiting;
     const isMobile = isMobilePlatform(state.platform);
     const geminiManualBoxHtml =
       geminiShowCookiePaste || isMobile
@@ -14168,10 +14344,11 @@ function renderNativeDirectStageCard(
               <span>${tHtml("导入 Cookie（需含 __Secure-1PSID / __Secure-1PSIDTS）")}</span>
               ${!isMobile ? `<button id="gemini-toggle-paste-btn" class="mini-link-btn" type="button">${tHtml("收起")}</button>` : ""}
             </div>
-            <textarea id="gemini-cookie-input" class="modal-textarea compact-cookie-textarea" rows="3" placeholder="${tHtml("粘贴 Cookie 请求头（__Secure-1PSID=...; __Secure-1PSIDTS=...）、Netscape cookies.txt 或 JSON 数组...")}" ${cueStageBusy ? "disabled" : ""}>${escapeHtml(geminiCookieDraft)}</textarea>
+            <textarea id="gemini-cookie-input" class="modal-textarea compact-cookie-textarea" rows="3" placeholder="${tHtml("粘贴完整 Cookie 请求头（全部 Cookie，不要只粘贴 __Secure-1PSID / __Secure-1PSIDTS）、Netscape cookies.txt 或 JSON 数组...")}" ${cueStageBusy ? "disabled" : ""}>${escapeHtml(geminiCookieDraft)}</textarea>
             <div class="cue-stage-actions">
               <button id="gemini-import-cookie-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${cueStageBusy ? t("验证中...") : t("导入 Cookie 并验证")}</button>
-              ${isMobile ? `<button id="gemini-open-browser-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("在外部浏览器打开 Gemini")}</button>` : ""}
+              ${isMobile ? `<button id="gemini-open-browser-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("在外部浏览器打开 Gemini")}</button>
+              <button class="btn" data-api-key-guide="gemini" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("Pakai API Key")}</button>` : ""}
             </div>
           </div>
         `
@@ -14192,9 +14369,11 @@ function renderNativeDirectStageCard(
           ${
             isMobile
               ? t("为防止内置 WebView 触发 Google 风控封号，Gemini 采用纯原生协议直连。请在系统浏览器登录 gemini.google.com 后导入 Cookie 接入，建议固定代理线路使用。")
-              : isWaiting
-                ? t("已在系统默认浏览器打开 Google 账号选择页，选择已登录账号进入 Gemini 后将自动回填 Cookie。")
-                : t("为防止内置 WebView 触发 Google 风控封号，Gemini 采用纯原生协议直连。点击下方按钮将在系统默认浏览器打开 Google 账号选择页，可直接选择已登录账号并自动回填 Cookie。")
+              : isWebviewWaiting
+                ? t("Jendela WebView terbuka: masuk dengan akun Google disposable, LyxColab memverifikasi otomatis setelah masuk. Jika Google memblokir WebView, gunakan browser eksternal / tempel Cookie.")
+                : isWaiting
+                  ? t("已在系统默认浏览器打开 Google 账号选择页，选择已登录账号进入 Gemini 后将自动回填 Cookie。")
+                  : t("Gemini memakai protokol native. Pilih cara masuk: browser eksternal (otomatis), tempel Cookie manual, atau masuk langsung di jendela WebView aplikasi.")
           }
         </div>
         <div class="modal-hint">${tHtml("Uji coba: gunakan akun Google disposable dulu. Cookie adalah kredensial login — jangan pernah membagikannya ke siapa pun.")}</div>
@@ -14208,11 +14387,16 @@ function renderNativeDirectStageCard(
             ? `
               <div class="cue-stage-actions">
                 ${
-                  isWaiting
-                    ? `<button id="gemini-start-browser-login-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("重新打开登录页")}</button>
+                  isWebviewWaiting
+                    ? `<button class="btn primary gemini-webview-login-btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("Buka jendela WebView lagi")}</button>
                        <button id="gemini-cancel-browser-login-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("取消等待")}</button>`
-                    : `<button id="gemini-start-browser-login-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${cueStageBusy ? t("正在启动登录浏览器...") : t("在外部浏览器登录 Gemini")}</button>
-                       <button id="gemini-toggle-paste-btn" class="btn" type="button">${tHtml("手动粘贴 Cookie")}</button>`
+                    : isWaiting
+                      ? `<button id="gemini-start-browser-login-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("重新打开登录页")}</button>
+                         <button id="gemini-cancel-browser-login-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("取消等待")}</button>`
+                      : `<button id="gemini-start-browser-login-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${cueStageBusy ? t("正在启动登录浏览器...") : t("在外部浏览器登录 Gemini")}</button>
+                         <button id="gemini-toggle-paste-btn" class="btn" type="button">${tHtml("手动粘贴 Cookie")}</button>
+                         <button class="btn gemini-webview-login-btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("Masuk via WebView")}</button>
+                         <button class="btn" data-api-key-guide="gemini" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("Pakai API Key")}</button>`
                 }
               </div>
               ${isWaiting && !geminiShowCookiePaste ? `<div class="cue-stage-actions"><button id="gemini-toggle-paste-btn" class="mini-link-btn" type="button">${tHtml("无法自动吸取？手动粘贴 Cookie")}</button></div>` : ""}
@@ -14258,7 +14442,8 @@ function renderNativeDirectStageCard(
                  ${state.dotOauthAuthorizeUrl ? `<button id="dot-copy-oauth-url-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("复制授权链接（无痕多号）")}</button>` : ""}
                  <button id="dot-cancel-waiting-btn" class="btn" type="button" ${cueStageBusy ? "disabled" : ""}>${tHtml("取消等待")}</button>`
               : `<button id="dot-browser-login-btn" class="btn primary" type="button" ${cueStageBusy ? "disabled" : ""}>${cueStageBusy ? t("正在发起授权...") : t("打开系统浏览器授权登录")}</button>
-                 <button id="dot-toggle-paste-btn" class="btn" type="button">${tHtml("手动粘贴回调 / Token")}</button>`
+                 <button id="dot-toggle-paste-btn" class="btn" type="button">${tHtml("手动粘贴回调 / Token")}</button>
+                 ${apiKeyButtonHtml("openai", "btn")}`
           }
           ${canSwitchWebView ? `<button class="btn" data-provider-id="${escapeHtml(acc.providerId)}" data-toggle-lightweight-uuid="${escapeHtml(acc.uuid)}" data-lightweight-enabled="1" type="button">${tHtml("切换网页隔离模式")}</button>` : ""}
         </div>
@@ -14398,6 +14583,7 @@ function renderNativeDirectStageCard(
         ${effectiveProxy ? `<div class="modal-hint">${tHtml("协议代理：")}<code>${escapeHtml(effectiveProxy)}</code></div>` : ""}
       </div>
       ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
+      <div class="modal-hint web-lane-guidance">${tHtml("Setelah login berhasil di browser, klik Open Cue — kamu akan kembali ke LyxColab.")}</div>
       ${primaryActions}
       ${pasteSection}
       <div class="cue-stage-danger-row"><button class="mini-link-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("移除该账号")}</button></div>
@@ -14457,6 +14643,7 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
               </div>
               <div class="placeholder-title">${tHtml("正在等待系统浏览器完成 Google 授权…")}</div>
               <div class="placeholder-desc">${tHtml("请在默认浏览器中选择 Google 账号并确认返回「叠号」，授权完成后将自动接入原生协议单聊。")}</div>
+              <div class="modal-hint web-lane-guidance">${tHtml("Setelah login berhasil di browser, klik Open Cue — kamu akan kembali ke LyxColab.")}</div>
               <div class="progress-track"><div class="progress-bar"></div></div>
               ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
               <div class="cue-stage-actions">
@@ -14593,7 +14780,11 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
         <div class="stage-logo-tile">${renderProviderLogo(provider)}</div>
         <div class="placeholder-title">${escapeHtml(localizeProviderName(provider))}</div>
         <div class="placeholder-desc">${tHtml("从左侧选择一个账号进入对话，或新建账号开启独立隔离登录。")}</div>
-        <button id="stage-add-btn" class="btn primary" type="button">${tHtml("+ 新增 {0} 账号", escapeHtml(localizeProviderShortName(provider)))}</button>
+        ${isWebLaneProvider(provider) ? webLaneGuidanceHtml() : ""}
+        <div class="cue-stage-actions">
+          <button id="stage-add-btn" class="btn primary" type="button">${tHtml("+ 新增 {0} 账号", escapeHtml(localizeProviderShortName(provider)))}</button>
+          ${apiGuideForProvider(provider) ? apiKeyButtonHtml(apiGuideForProvider(provider)!, "btn") : ""}
+        </div>
       </div>
     </main>
   `;
@@ -14770,6 +14961,32 @@ async function openExternalAgentsModal(editAgent?: ExternalAgentRecord): Promise
     fetchedModels: [],
   };
   await setModal(targetModal);
+}
+
+async function openApiKeyModal(guide: ApiKeyGuideId): Promise<void> {
+  const cfg = API_KEY_GUIDES[guide];
+  const preset = EXTERNAL_AGENT_PRESETS.find((p) => p.presetId === cfg.presetId);
+  const targetModal: Extract<ModalMode, { kind: "external-agents" }> = {
+    kind: "external-agents",
+    editingId: null,
+    formKind: "openai_api",
+    nameDraft: cfg.memberName,
+    baseUrlDraft: preset?.baseUrl ?? "",
+    apiKeyDraft: "",
+    modelDraft: preset?.model ?? "",
+    commandDraft: "",
+    argsDraft: "",
+    workdirDraft: "",
+    providerPresetDraft: cfg.presetId,
+    supportsVisionDraft: preset?.supportsVision ?? true,
+    enableComputerUseDraft: false,
+    fetchedModels: [],
+    apiKeyGuide: guide,
+  };
+  await setModal(targetModal);
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLInputElement>("#ext-agent-key-input")?.focus();
+  });
 }
 
 function isAsciiWordChar(ch: string | undefined): boolean {
@@ -15906,7 +16123,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                 const selectedIdx = selectedTargets.findIndex((t) => sameAccountKey(t, m.key));
                 const activeTarget = selectedIdx >= 0;
                 const orderPrefix = workflowMode === "review" && activeTarget ? `${selectedIdx + 1}·` : "";
-                return `<button class="group-target-chip ${activeTarget ? "active" : ""}" data-group-target-provider="${escapeHtml(m.key.providerId)}" data-group-target-uuid="${escapeHtml(m.key.uuid)}" type="button">${orderPrefix}@${escapeHtml(m.alias)}</button>`;
+                return `<button class="group-target-chip ${activeTarget ? "active" : ""}" data-group-target-provider="${escapeHtml(m.key.providerId)}" data-group-target-uuid="${escapeHtml(m.key.uuid)}" type="button">${orderPrefix}@${escapeHtml(localizeAccountAlias(m.alias))}</button>`;
               })
               .join("")}
           </div>
@@ -16012,10 +16229,10 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                           ? `data-open-ext-agent-id="${escapeHtml(m.key.uuid)}"`
                           : `data-jump-provider="${escapeHtml(m.key.providerId)}" data-jump-uuid="${escapeHtml(m.key.uuid)}"`;
                         const chipTitle = m.isExternal
-                          ? t("点击编辑「{0}」直连配置", escapeHtml(m.alias))
+                          ? t("点击编辑「{0}」直连配置", escapeHtml(localizeAccountAlias(m.alias)))
                           : m.hasBinding
-                            ? t("已绑定群专属会话 · 点击进入「{0}」({1}) 页面", escapeHtml(m.alias), escapeHtml(cat.label))
-                            : t("点击进入「{0}」({1}) 原生会话页", escapeHtml(m.alias), escapeHtml(cat.label));
+                            ? t("已绑定群专属会话 · 点击进入「{0}」({1}) 页面", escapeHtml(localizeAccountAlias(m.alias)), escapeHtml(cat.label))
+                            : t("点击进入「{0}」({1}) 原生会话页", escapeHtml(localizeAccountAlias(m.alias)), escapeHtml(cat.label));
                         return `
                           <button
                             class="group-member-chip ${m.isNeedsAuth ? "warn" : m.isBusy ? "busy" : m.loggedOut ? "offline" : m.warm ? "warm" : ""}"
@@ -16024,7 +16241,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                             type="button"
                           >
                             <span class="group-chip-dot"></span>
-                            <span class="group-chip-name">${escapeHtml(m.alias)}</span>
+                            <span class="group-chip-name">${escapeHtml(localizeAccountAlias(m.alias))}</span>
                             ${m.hasBinding ? `<span class="group-chip-provider">${tHtml("会话")}</span>` : ""}
                           </button>
                         `;
@@ -16213,7 +16430,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                             data-group-target-provider="${escapeHtml(m.key.providerId)}"
                             data-group-target-uuid="${escapeHtml(m.key.uuid)}"
                             type="button"
-                          >${orderPrefix}@${escapeHtml(m.alias)}</button>
+                          >${orderPrefix}@${escapeHtml(localizeAccountAlias(m.alias))}</button>
                         `;
                       })
                       .join("")}
@@ -17657,19 +17874,31 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
+  document.querySelectorAll<HTMLElement>("[data-api-key-guide]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const guide = btn.dataset.apiKeyGuide as ApiKeyGuideId | undefined;
+      if (guide && guide in API_KEY_GUIDES) void openApiKeyModal(guide);
+    });
+  });
+
+
   document.querySelectorAll<HTMLElement>("[data-open-provider-manager]").forEach((btn) => {
-    btn.addEventListener("click", () => { modal = { kind: "provider-manager", view: "list" }; render(); });
+    // Must go through setModal: it calls set_modal_active so the backend
+    // hides the native account webview and raises/focuses the manager.
+    // Direct assignment left the open Muse chat webview painting over
+    // this modal and holding focus (Arya, 2026-12-20).
+    btn.addEventListener("click", () => { void setModal({ kind: "provider-manager", view: "list" }); });
   });
   document.querySelectorAll<HTMLElement>("[data-open-saluran]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tpl = SALURAN_RULE_TEMPLATES.pemilik;
-      modal = { kind: "saluran", view: "list", nameDraft: "", tokenDraft: "",
+      // Same setModal requirement as Provider Manager above.
+      void setModal({ kind: "saluran", view: "list", nameDraft: "", tokenDraft: "",
         targetKind: "group", targetGroupId: snapshot?.groupChats[0]?.id ?? "",
         targetAccountKey: "", allowedSenders: [], whitelistDraft: "",
         ruleTemplate: "pemilik", rulePurpose: tpl.purpose, ruleSenderRoles: tpl.senderRoles,
         ruleScope: tpl.scope, ruleLanguage: tpl.language,
-        ruleEscalation: tpl.escalation, ruleForbidden: tpl.forbidden, doorVariables: [] };
-      render();
+        ruleEscalation: tpl.escalation, ruleForbidden: tpl.forbidden, doorVariables: [] });
     });
   });
   document.querySelector("[data-saluran-add-telegram]")?.addEventListener("click", () => {
@@ -17855,8 +18084,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (modal.kind === "provider-manager") { modal.view = "list"; render(); }
   });
   document.querySelector("[data-gallery-custom]")?.addEventListener("click", () => {
-    modal = { kind: "custom-provider", nameDraft: "", shortNameDraft: "", entryUrlDraft: "", allowedHostsDraft: "" };
-    render();
+    void setModal({ kind: "custom-provider", nameDraft: "", shortNameDraft: "", entryUrlDraft: "", allowedHostsDraft: "" });
   });
   document.querySelectorAll<HTMLButtonElement>("[data-gallery-preset]").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -22482,7 +22710,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         ? {
             providerId: acc.providerId,
             uuid: acc.uuid,
-            displayName: acc.alias,
+            displayName: localizeAccountAlias(acc.alias),
             isExternal: false,
             account: acc,
           }
@@ -22511,7 +22739,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       return {
         providerId: candidate.providerId,
         uuid: candidate.uuid,
-        displayName: candidate.alias,
+        displayName: localizeAccountAlias(candidate.alias),
         isExternal: false,
         account: candidate,
       };
@@ -23094,6 +23322,16 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       });
     });
 
+    document.querySelectorAll(".gemini-webview-login-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        void runCueStageAction(async () => {
+          snapshot = await invoke<ManagerSnapshot>("open_gemini_webview_login", {
+            uuid: activeCueUuid,
+          });
+        });
+      });
+    });
+
     document.querySelector("#gemini-open-browser-btn")?.addEventListener("click", () => {
       void invoke("open_external_url", { url: "https://gemini.google.com/app" }).catch((err) => {
         cueStageError = String(err);
@@ -23126,6 +23364,11 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           uuid: activeCueUuid,
           rawCookies: raw,
         });
+        const acc = snapshot.accounts.find((a) => a.providerId === "gemini" && a.uuid === activeCueUuid);
+        if (acc?.authState !== "authenticated") {
+          geminiShowCookiePaste = true;
+          throw snapshot.notice || t("Gemini Cookie 验证失败：请粘贴完整 Cookie 请求头（不要只粘贴 __Secure-1PSID / __Secure-1PSIDTS），确认浏览器中 Gemini 已登录后重试");
+        }
         geminiCookieDraft = "";
         geminiShowCookiePaste = false;
       });
@@ -25496,6 +25739,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   });
 
+  document.querySelectorAll<HTMLElement>("[data-api-console-url]").forEach((el) => el.addEventListener("click", () => {
+    void invoke("open_external_url", { url: el.dataset.apiConsoleUrl ?? "" }).catch(
+      (err) => {
+        if (modal.kind === "external-agents") {
+          modal.error = String(err);
+          render();
+        }
+      }
+    );
+  }));
+
   document.querySelectorAll<HTMLButtonElement>("[data-ext-preset-idx]").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (modal.kind !== "external-agents" || modal.saving) return;
@@ -25509,6 +25763,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       modal.commandDraft = preset.command ?? "";
       modal.argsDraft = preset.args ?? "";
       modal.providerPresetDraft = preset.presetId;
+      modal.apiKeyGuide = undefined;
       modal.supportsVisionDraft = preset.supportsVision;
       modal.fetchedModels = [];
       modal.error = undefined;
@@ -26207,10 +26462,35 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#ext-agent-save-btn")?.addEventListener("click", async () => {
     if (modal.kind !== "external-agents" || modal.saving) return;
     const currentModal = modal;
+    if (
+      currentModal.apiKeyGuide &&
+      currentModal.formKind === "openai_api" &&
+      !currentModal.apiKeyDraft.trim()
+    ) {
+      currentModal.error = t(
+        "API key masih kosong: ambil key dari halaman resmi pada panduan di atas, lalu tempel di kolom API Key."
+      );
+      render();
+      return;
+    }
     currentModal.saving = true;
     currentModal.error = undefined;
     render();
     try {
+      if (currentModal.apiKeyGuide && currentModal.formKind === "openai_api") {
+        try {
+          await invoke<string[]>("fetch_openai_models", {
+            baseUrl: currentModal.baseUrlDraft.trim(),
+            apiKey: currentModal.apiKeyDraft.trim(),
+          });
+        } catch {
+          throw new Error(
+            t(
+              "API key tidak valid atau tidak bisa diverifikasi: periksa key, saldo/kredit, dan koneksi, lalu coba lagi."
+            )
+          );
+        }
+      }
       const args = currentModal.argsDraft.trim()
         ? currentModal.argsDraft.trim().split(/\s+/)
         : [];
@@ -26241,6 +26521,11 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         currentModal.supportsVisionDraft = false;
         currentModal.enableComputerUseDraft = false;
         currentModal.fetchedModels = [];
+        currentModal.apiKeyGuide = undefined;
+      }
+    } catch (err) {
+      if (modal === currentModal) {
+        currentModal.error = err instanceof Error ? err.message : String(err);
       }
     } finally {
       currentModal.saving = false;
@@ -28156,6 +28441,32 @@ async function bootstrap(): Promise<void> {
       ) {
         ev.preventDefault();
         await closeCurrentModal();
+      }
+      if (ev.key === "Tab") {
+        // Focus trap: the grey backdrop blocks mouse clicks behind the
+        // modal, but without this Tab walked the topbar/account list
+        // behind it (aria-modal="true" must hold for keyboard too).
+        const overlay = document.querySelector<HTMLElement>(".inline-modal");
+        const focusables = overlay
+          ? [...overlay.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+            )].filter((el) => el.offsetParent !== null || el === document.activeElement)
+          : [];
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement as HTMLElement | null;
+          if (!active || !overlay?.contains(active)) {
+            ev.preventDefault();
+            (ev.shiftKey ? last : first).focus();
+          } else if (ev.shiftKey && active === first) {
+            ev.preventDefault();
+            last.focus();
+          } else if (!ev.shiftKey && active === last) {
+            ev.preventDefault();
+            first.focus();
+          }
+        }
       }
       return;
     }

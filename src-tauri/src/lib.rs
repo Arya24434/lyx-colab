@@ -368,6 +368,19 @@ async fn start_gemini_browser_login(
 }
 
 #[tauri::command]
+async fn open_gemini_webview_login(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  uuid: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("Hanya halaman kelola akun yang dapat memulai masuk Gemini via WebView".to_string());
+  }
+  mgr.open_gemini_webview_login(&app, &uuid).await
+}
+
+#[tauri::command]
 async fn cancel_gemini_browser_login(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -3437,6 +3450,7 @@ pub fn run() {
       complete_dot_oauth_callback,
       logout_dot_account,
       start_gemini_browser_login,
+      open_gemini_webview_login,
       cancel_gemini_browser_login,
       send_xiaodou_sms_code,
       login_xiaodou_sms_code,

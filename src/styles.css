@@ -1547,6 +1547,26 @@ body,
   line-height: 1.45;
 }
 
+.gemini-api-guide-title {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.gemini-api-guide ol {
+  margin: 4px 0;
+  padding-left: 16px;
+}
+
+.gemini-api-guide li {
+  margin: 2px 0;
+}
+
+.gemini-api-studio-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+}
+
 .modal-footer {
   display: flex;
   justify-content: flex-end;
@@ -1574,6 +1594,16 @@ body,
 
 .btn:hover {
   background: #f8fafc;
+}
+
+/* Visible keyboard-focus highlight (Arya, 2026-12-20): buttons relied
+   on the browser default outline, easy to miss inside modals. */
+.btn:focus-visible,
+.mini-btn:focus-visible,
+.lg-topbar-chip:focus-visible,
+.lyx-gallery-main:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .btn.primary {
@@ -15136,6 +15166,9 @@ body.wx-split-dragging {
 .lyx-vis-btns{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
 .lyx-gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:12px 0}
 .lyx-gallery-card{display:flex;flex-direction:column;gap:3px;align-items:flex-start;padding:14px;border-radius:14px;border:1px solid rgba(128,128,128,.3);background:transparent;cursor:pointer;text-align:left;color:inherit}
+.lyx-gallery-main{display:flex;flex-direction:column;gap:3px;align-items:flex-start;padding:0;border:0;background:transparent;cursor:pointer;text-align:left;color:inherit;font:inherit;width:100%}
+.lyx-gallery-api{margin-top:8px}
+.web-lane-guidance{margin:8px 0;text-align:left}
 .lyx-gallery-name{font-weight:700;font-size:15px}
 .lyx-gallery-sub{font-size:11px;opacity:.65;word-break:break-all}
 .lyx-gallery-add{font-size:12px;font-weight:700;color:#2563eb;margin-top:4px}

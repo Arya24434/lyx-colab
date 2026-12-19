@@ -413,7 +413,7 @@ impl SessionManager {
     } else {
       let snap = {
         let mut locked = self.inner.lock().await;
-        locked.notice = Some("收到 Cue 授权回调，但未匹配到待登录账号，请在对应 Cue 账号下重试或粘贴 Token".to_string());
+        locked.notice = Some("Received a Cue authorization callback, but no account awaiting sign-in matched. Retry under the matching Cue account or paste a token.".to_string());
         Self::snapshot_from_locked(&locked)
       };
       self.emit_snapshot(app, &snap);
@@ -3371,14 +3371,315 @@ impl SessionManager {
   ) -> Result<ManagerSnapshot, String> {
     let uuid = normalize_uuid(raw_uuid).ok_or_else(|| "无效的账号 UUID".to_string())?;
     self.cancel_pending_gemini_browser_login_for_uuid(&uuid);
+    #[cfg(desktop)]
+    if let Some(w) = app.get_webview_window(&format!("gemini-webview-{uuid}")) {
+      let _ = w.close();
+    }
     let snap = {
       let mut locked = self.inner.lock().await;
       if locked.gemini_browser_waiting_uuid.as_deref() == Some(uuid.as_str()) {
         locked.gemini_browser_waiting_uuid = None;
       }
+      if locked.gemini_webview_waiting_uuid.as_deref() == Some(uuid.as_str()) {
+        locked.gemini_webview_waiting_uuid = None;
+      }
       Self::snapshot_from_locked(&locked)
     };
     self.emit_snapshot(app, &snap);
     Ok(snap)
+  }
+
+  /// LyxColab addition: Gemini sign-in inside an isolated per-account
+  /// WebView (same profile store the native protocol reads from), so the
+  /// session is born in-app and the user never handles a cookie value.
+  /// Mirrors open_xiaodou_sso_login; validation reuses
+  /// refresh_lightweight_account_status -> protocol_gemini.
+  pub async fn open_gemini_webview_login(
+    self: &Arc<Self>,
+    app: &AppHandle,
+    raw_uuid: &str,
+  ) -> Result<ManagerSnapshot, String> {
+    let uuid = normalize_uuid(raw_uuid)
+      .ok_or_else(|| "UUID akun tidak valid".to_string())?;
+    let parsed_uuid = Uuid::parse_str(&uuid)
+      .map_err(|err| format!("UUID akun tidak valid: {err}"))?;
+    let key = AccountKey {
+      provider_id: ProviderId::gemini(),
+      uuid: uuid.clone(),
+    };
+    let signin_url = Url::parse("https://gemini.google.com/app")
+      .map_err(|_| "Alamat Gemini tidak valid".to_string())?;
+    let spec = resolve_provider(&key.provider_id)
+      .ok_or_else(|| "Konfigurasi layanan Gemini tidak ditemukan".to_string())?;
+
+    let (proxy_url, timezone, profile_dir) = {
+      let locked = self.inner.lock().await;
+      let acc = locked
+        .store
+        .accounts
+        .iter()
+        .find(|a| a.provider_id == key.provider_id && a.uuid == key.uuid)
+        .ok_or_else(|| "Akun Gemini tidak ditemukan".to_string())?
+        .clone();
+      let proxy_url = Self::resolve_account_effective_proxy(&locked.store, &acc)?;
+      let profile_dir = locked.app_data_dir.join("profiles").join(&uuid);
+      (proxy_url, acc.timezone.clone(), profile_dir)
+    };
+
+    #[cfg(desktop)]
+    {
+      let label = format!("gemini-webview-{uuid}");
+      if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(self.get_snapshot().await);
+      }
+      // One login lane at a time: stop any external-browser wait first.
+      self.cancel_pending_gemini_browser_login();
+      let _ = std::fs::create_dir_all(&profile_dir);
+
+      let spec_nav = spec.clone();
+      let mut builder = tauri::WebviewWindowBuilder::new(
+        app,
+        &label,
+        tauri::WebviewUrl::External(signin_url),
+      )
+      .title("Gemini · Masuk via WebView")
+      .inner_size(520.0, 760.0)
+      .resizable(true)
+      .center()
+      .disable_drag_drop_handler()
+      .on_navigation(move |nav_url| {
+        // Google sign-in lives on accounts.google.com, which the generic
+        // classifier marks ExternalGoogleOAuth; inside this dedicated
+        // sign-in window it must stay in-app or login can never finish.
+        matches!(
+          classify_top_level_url(&spec_nav, nav_url, true),
+          NavigationDecision::AllowBlank
+            | NavigationDecision::AllowHttps
+            | NavigationDecision::ExternalGoogleOAuth
+        )
+      });
+
+      if let Some(ref tz) = timezone {
+        builder = builder.initialization_script(platform::build_timezone_override_init_js(tz));
+      }
+
+      #[cfg(target_os = "macos")]
+      {
+        let _ = &profile_dir;
+        builder = builder
+          .data_store_identifier(*parsed_uuid.as_bytes())
+          .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15");
+      }
+
+      #[cfg(not(target_os = "macos"))]
+      {
+        let _ = &parsed_uuid;
+        builder = builder.data_directory(profile_dir.clone());
+      }
+
+      #[cfg(windows)]
+      if let Some(ref upstream) = proxy_url {
+        let effective = crate::proxy_bridge::resolve_local_http_proxy(upstream)?;
+        builder = if effective.port().is_some() {
+          builder.proxy_url(effective)
+        } else {
+          builder.additional_browser_args(&platform::windows_proxy_browser_args(&effective))
+        };
+      }
+
+      let popup = builder.build().map_err(|err| {
+        format!("Gagal membuka jendela masuk WebView Gemini: {err}")
+      })?;
+      let _ = popup.show();
+      let _ = popup.set_focus();
+
+      #[cfg(target_os = "macos")]
+      if let Some(wv) = app.get_webview(&label) {
+        let _ = platform::configure_desktop_proxy(&wv, proxy_url.clone()).await;
+      }
+
+      #[cfg(not(target_os = "macos"))]
+      let _ = &proxy_url;
+
+      let snap = {
+        let mut locked = self.inner.lock().await;
+        locked.gemini_browser_waiting_uuid = None;
+        locked.gemini_webview_waiting_uuid = Some(uuid.clone());
+        locked.notice = Some(
+          "Masuk dengan akun Google disposable di jendela WebView; LyxColab akan memverifikasi otomatis setelah masuk."
+            .to_string(),
+        );
+        Self::snapshot_from_locked(&locked)
+      };
+      self.emit_snapshot(app, &snap);
+
+      let mgr = Arc::clone(self);
+      let app_bg = app.clone();
+      let label_bg = label.clone();
+      let key_bg = key.clone();
+      let uuid_bg = uuid.clone();
+      let profile_bg = profile_dir.clone();
+      tauri::async_runtime::spawn(async move {
+        let mut psid_only_rounds: u8 = 0;
+        let mut validate_failures: u8 = 0;
+        // ~10 minutes at 1.2s per round, same budget as browser login.
+        for round in 0..500u32 {
+          tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+          // Cancelled or superseded by another lane: stop quietly.
+          {
+            let locked = mgr.inner.lock().await;
+            if locked.gemini_webview_waiting_uuid.as_deref() != Some(uuid_bg.as_str()) {
+              return;
+            }
+          }
+          if app_bg.get_webview_window(&label_bg).is_none() {
+            let snap_closed = {
+              let mut locked = mgr.inner.lock().await;
+              if locked.gemini_webview_waiting_uuid.as_deref() == Some(uuid_bg.as_str()) {
+                locked.gemini_webview_waiting_uuid = None;
+              }
+              locked.notice = Some(
+                "Jendela masuk WebView ditutup sebelum selesai. Coba lagi, atau gunakan browser eksternal / tempel Cookie."
+                  .to_string(),
+              );
+              Self::snapshot_from_locked(&locked)
+            };
+            mgr.emit_snapshot(&app_bg, &snap_closed);
+            return;
+          }
+
+          #[cfg(windows)]
+          let header_opt = if let Some(wv) = app_bg.get_webview(&label_bg) {
+            match Url::parse("https://gemini.google.com/app") {
+              Ok(u) => Self::read_windows_webview_cookies(wv, u)
+                .await
+                .ok()
+                .map(|(h, _)| h),
+              Err(_) => None,
+            }
+          } else {
+            mgr.read_protocol_cookie_header_for_key(&app_bg, &key_bg)
+              .await
+              .ok()
+          };
+          #[cfg(not(windows))]
+          let header_opt = mgr
+            .read_protocol_cookie_header_for_key(&app_bg, &key_bg)
+            .await
+            .ok();
+
+          let Some(header) = header_opt else { continue };
+          if !crate::protocol_gemini::has_gemini_auth_cookie(&header) {
+            continue;
+          }
+          let has_psidts =
+            crate::protocol_gemini::extract_cookie_value(&header, "__Secure-1PSIDTS")
+              .is_some();
+          if !has_psidts {
+            // Session still settling; give rotation a few rounds, then
+            // let protocol validation decide instead of waiting forever.
+            psid_only_rounds = psid_only_rounds.saturating_add(1);
+            if psid_only_rounds < 8 {
+              continue;
+            }
+          }
+
+          mgr.invalidate_windows_protocol_cookie_cache(&key_bg);
+          crate::protocol_gemini::clear_persisted_state(&profile_bg, &uuid_bg);
+          match mgr
+            .refresh_lightweight_account_status(&app_bg, key_bg.clone(), true)
+            .await
+          {
+            Ok(snap) => {
+              let is_authed = snap
+                .accounts
+                .iter()
+                .find(|a| a.provider_id.is_gemini() && a.uuid == uuid_bg)
+                .is_some_and(|a| a.auth_state == AuthState::Authenticated);
+              if is_authed {
+                let snap_ok = {
+                  let mut locked = mgr.inner.lock().await;
+                  if locked.gemini_webview_waiting_uuid.as_deref()
+                    == Some(uuid_bg.as_str())
+                  {
+                    locked.gemini_webview_waiting_uuid = None;
+                  }
+                  locked.notice = Some(
+                    "Berhasil masuk ke Gemini via WebView; akun terverifikasi."
+                      .to_string(),
+                  );
+                  Self::snapshot_from_locked(&locked)
+                };
+                mgr.emit_snapshot(&app_bg, &snap_ok);
+                if let Some(w) = app_bg.get_webview_window(&label_bg) {
+                  let _ = w.close();
+                }
+                return;
+              }
+              validate_failures = validate_failures.saturating_add(1);
+            }
+            Err(_) => {
+              validate_failures = validate_failures.saturating_add(1);
+            }
+          }
+          if validate_failures >= 3 {
+            let snap_fail = {
+              let mut locked = mgr.inner.lock().await;
+              if locked.gemini_webview_waiting_uuid.as_deref() == Some(uuid_bg.as_str())
+              {
+                locked.gemini_webview_waiting_uuid = None;
+              }
+              locked.notice = Some(
+                "Masuk via WebView belum terverifikasi (akun mungkin belum punya akses Gemini, atau Google memblokir WebView). Coba browser eksternal / tempel Cookie."
+                  .to_string(),
+              );
+              Self::snapshot_from_locked(&locked)
+            };
+            mgr.emit_snapshot(&app_bg, &snap_fail);
+            if let Some(w) = app_bg.get_webview_window(&label_bg) {
+              let _ = w.close();
+            }
+            return;
+          }
+          let _ = round;
+        }
+        // Timeout: never leave the UI waiting silently.
+        let snap_timeout = {
+          let mut locked = mgr.inner.lock().await;
+          if locked.gemini_webview_waiting_uuid.as_deref() == Some(uuid_bg.as_str()) {
+            locked.gemini_webview_waiting_uuid = None;
+          }
+          locked.notice = Some(
+            "Waktu masuk via WebView habis. Coba lagi, atau gunakan browser eksternal / tempel Cookie."
+              .to_string(),
+          );
+          Self::snapshot_from_locked(&locked)
+        };
+        mgr.emit_snapshot(&app_bg, &snap_timeout);
+        if let Some(w) = app_bg.get_webview_window(&label_bg) {
+          let _ = w.close();
+        }
+      });
+
+      return Ok(snap);
+    }
+
+    #[cfg(mobile)]
+    {
+      let _ = (app, parsed_uuid, spec, proxy_url, timezone, profile_dir);
+      Err(
+        "Masuk via WebView belum tersedia di ponsel; gunakan tempel Cookie untuk Gemini."
+          .to_string(),
+      )
+    }
+
+    #[cfg(not(any(desktop, mobile)))]
+    {
+      let _ = (app, parsed_uuid, spec, proxy_url, timezone, profile_dir);
+      Err("Platform ini tidak mendukung masuk via WebView".to_string())
+    }
   }
 }

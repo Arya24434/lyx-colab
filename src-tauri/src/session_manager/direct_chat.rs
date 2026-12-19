@@ -796,7 +796,7 @@ impl SessionManager {
             .await;
           let mut locked = self.inner.lock().await;
           if emit_notice {
-            locked.notice = Some("已验证 Gemini 登录 Cookie 并同步账号状态".to_string());
+            locked.notice = Some("Gemini sign-in cookie verified; account status synced".to_string());
           }
           let snap = Self::snapshot_from_locked(&locked);
           drop(locked);
@@ -2711,7 +2711,7 @@ impl SessionManager {
         } else if key.provider_id.is_xiaodou() {
           "缺少小豆（豆包）登录 Cookie，请切回网页登录或导入 Cookie".to_string()
         } else if key.provider_id.is_gemini() {
-          "缺少 Gemini 登录 Cookie（需包含 __Secure-1PSID），请导入 Cookie".to_string()
+          "Missing Gemini sign-in cookie (must contain __Secure-1PSID); import the full Cookie header".to_string()
         } else {
           "未读取到登录 Cookie，请切回网页端刷新或重新登录".to_string()
         };

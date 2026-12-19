@@ -40,6 +40,40 @@ use url::Url;
 use uuid::Uuid;
 
 pub const APP_TITLE: &str = "LyxColab";
+// Placeholder account aliases (LyxColab id/en only). Stored sentinel is English;
+// frontend localizes for display. Legacy Chinese sentinels from <=0.1.3 must keep
+// matching forever so auto_alias identity resolution never breaks on old stores.
+pub(crate) const PLACEHOLDER_AWAITING_SIGN_IN: &str = "Account awaiting sign-in";
+pub(crate) const PLACEHOLDER_SIGNED_IN: &str = "Signed-in account";
+pub(crate) const PLACEHOLDER_CUSTOM_ACCOUNT: &str = "Custom account";
+const LEGACY_PLACEHOLDER_AWAITING_SIGN_IN: &str = "待登录账号";
+const LEGACY_PLACEHOLDER_SIGNED_IN: &str = "已登录账号";
+const LEGACY_PLACEHOLDER_CUSTOM_ACCOUNT: &str = "自定义账号";
+
+pub(crate) fn is_awaiting_sign_in_placeholder(alias: &str) -> bool {
+  matches!(alias.trim(), PLACEHOLDER_AWAITING_SIGN_IN | LEGACY_PLACEHOLDER_AWAITING_SIGN_IN)
+}
+
+pub(crate) fn is_signed_in_placeholder(alias: &str) -> bool {
+  matches!(alias.trim(), PLACEHOLDER_SIGNED_IN | LEGACY_PLACEHOLDER_SIGNED_IN)
+}
+
+/// Rewrite legacy Chinese placeholder aliases to the English sentinel at startup.
+/// Only auto_alias accounts are migrated (a manually typed identical name is the
+/// user's own); display localization covers any remaining stored legacy value.
+fn migrate_legacy_placeholder_alias(acc: &mut AccountRecord) -> bool {
+  if !acc.auto_alias {
+    return false;
+  }
+  let next = match acc.alias.trim() {
+    LEGACY_PLACEHOLDER_AWAITING_SIGN_IN => PLACEHOLDER_AWAITING_SIGN_IN,
+    LEGACY_PLACEHOLDER_SIGNED_IN => PLACEHOLDER_SIGNED_IN,
+    LEGACY_PLACEHOLDER_CUSTOM_ACCOUNT => PLACEHOLDER_CUSTOM_ACCOUNT,
+    _ => return false,
+  };
+  acc.alias = next.to_string();
+  true
+}
 const MAX_GROUP_MEMBERS: usize = 30;
 const BROWSER_LOGIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 const REVIEW_INLINE_CHAR_LIMIT: usize = 1200;
@@ -136,6 +170,8 @@ pub struct ManagerSnapshot {
   pub dot_oauth_authorize_url: Option<String>,
   #[serde(default)]
   pub gemini_browser_waiting_uuid: Option<String>,
+  #[serde(default)]
+  pub gemini_webview_waiting_uuid: Option<String>,
   pub official_relay_url: Option<String>,
   pub official_server_url: Option<String>,
   #[serde(default)]
@@ -494,6 +530,7 @@ pub(crate) struct InnerState {
   dot_browser_waiting_uuid: Option<String>,
   dot_oauth_authorize_url: Option<String>,
   gemini_browser_waiting_uuid: Option<String>,
+  gemini_webview_waiting_uuid: Option<String>,
   xiaodou_pending_clear: HashSet<AccountKey>,
   xiaodou_sms_pre_cookies: HashMap<String, Vec<platform::ImportedCookieSpec>>,
   pub(crate) notice: Option<String>,
@@ -1153,6 +1190,9 @@ impl SessionManager {
     }
     crate::providers::sync_custom_providers(&loaded.store.custom_providers);
     for acc in &mut loaded.store.accounts {
+      if migrate_legacy_placeholder_alias(acc) {
+        startup_store_dirty = true;
+      }
       if acc.provider_id.is_dot() && !acc.lightweight_chat {
         acc.lightweight_chat = true;
         startup_store_dirty = true;
@@ -1161,16 +1201,16 @@ impl SessionManager {
         let needs_fix = acc.auth_state != AuthState::Authenticated
           || acc.cookie_expires_at_ms.is_some()
           || acc.cookie_session_only
-          || (acc.auto_alias && acc.alias == "待登录账号");
+          || (acc.auto_alias && is_awaiting_sign_in_placeholder(&acc.alias));
         if needs_fix {
           acc.auth_state = AuthState::Authenticated;
           acc.cookie_expires_at_ms = None;
           acc.cookie_session_only = false;
-          if acc.auto_alias && acc.alias == "待登录账号" {
+          if acc.auto_alias && is_awaiting_sign_in_placeholder(&acc.alias) {
             acc.alias = resolve_provider(&acc.provider_id)
               .map(|s| s.info.short_name)
               .filter(|s| !s.trim().is_empty())
-              .unwrap_or_else(|| "自定义账号".to_string());
+              .unwrap_or_else(|| PLACEHOLDER_CUSTOM_ACCOUNT.to_string());
             acc.auto_alias = false;
           }
           startup_store_dirty = true;
@@ -1294,6 +1334,7 @@ impl SessionManager {
         dot_browser_waiting_uuid: None,
         dot_oauth_authorize_url: None,
         gemini_browser_waiting_uuid: None,
+        gemini_webview_waiting_uuid: None,
         xiaodou_pending_clear: HashSet::new(),
         xiaodou_sms_pre_cookies: HashMap::new(),
         notice: loaded.startup_notice,
@@ -2320,6 +2361,7 @@ impl SessionManager {
       dot_browser_waiting_uuid: locked.dot_browser_waiting_uuid.clone(),
       dot_oauth_authorize_url: locked.dot_oauth_authorize_url.clone(),
       gemini_browser_waiting_uuid: locked.gemini_browser_waiting_uuid.clone(),
+      gemini_webview_waiting_uuid: locked.gemini_webview_waiting_uuid.clone(),
       official_relay_url: crate::sync_bundle::official_relay_url(),
       official_server_url: crate::self_hosted_sync::official_server_url(),
       protocol_capture_enabled: locked.protocol_capture_enabled,

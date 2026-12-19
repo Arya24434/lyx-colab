@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::AppHandle;
+#[cfg(windows)]
+use tauri::Manager;
 #[cfg(desktop)]
 use tauri::Emitter;
 use url::Url;
@@ -839,6 +841,35 @@ fi"#;
   })
 }
 
+/// Copy accounts.db (+ WAL/SHM sidecars and accounts.json.bak when present)
+/// into backups/pre-update-<current-version>-<unix-secs>/ under app data.
+#[cfg(windows)]
+fn backup_account_store_before_update(app: &AppHandle) {
+  let Ok(data_dir) = app.path().app_data_dir() else {
+    return;
+  };
+  let db = data_dir.join("accounts.db");
+  if !db.exists() {
+    return;
+  }
+  let secs = std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map(|d| d.as_secs())
+    .unwrap_or(0);
+  let dest = data_dir
+    .join("backups")
+    .join(format!("pre-update-{}-{secs}", app.package_info().version));
+  if std::fs::create_dir_all(&dest).is_err() {
+    return;
+  }
+  for name in ["accounts.db", "accounts.db-wal", "accounts.db-shm", "accounts.json.bak"] {
+    let src = data_dir.join(name);
+    if src.exists() {
+      let _ = std::fs::copy(&src, dest.join(name));
+    }
+  }
+}
+
 #[cfg(windows)]
 async fn install_windows_update(
   app: &AppHandle,
@@ -862,6 +893,12 @@ async fn install_windows_update(
     Some(100),
     "正在启动安装程序...",
   );
+
+  // Data safety (LyxColab): snapshot the account store before the installer
+  // runs, so even a bad update can be rolled back from
+  // %APPDATA%\com.lyxcolab.app\backups\pre-update-<version>-<ts>\.
+  // Best-effort: a backup failure never blocks the update itself.
+  backup_account_store_before_update(app);
 
   std::process::Command::new(dest_path)
     .args(["/P", "/UPDATE", "/R"])

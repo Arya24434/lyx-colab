@@ -444,7 +444,7 @@ pub async fn rotate_cookies_detailed(
   let status = resp.status().as_u16();
   if status == 401 || status == 403 {
     return GeminiRotateOutcome::AuthFailed(
-      "Gemini 登录态已失效，请在外部浏览器重新登录后导入最新 Cookie".to_string(),
+      "Gemini session expired. Sign in again in your browser and import the full latest Cookie header".to_string(),
     );
   }
   if status == 429 {
@@ -479,7 +479,7 @@ pub async fn keepalive_rotate_once(
     invalidate_account_caches(account_uuid);
     set_keepalive_pause(account_uuid, u64::MAX);
     return GeminiRotateOutcome::AuthFailed(
-      "缺少 __Secure-1PSID，停止自动保活".to_string(),
+      "Missing __Secure-1PSID; Gemini keepalive stopped".to_string(),
     );
   }
   let fp = cookie_fingerprint(raw_cookie_header);
@@ -535,7 +535,7 @@ pub async fn resolve_session_info(
 ) -> ProtocolOutcome<GeminiSessionInfo> {
   if !has_gemini_auth_cookie(cookie_header) {
     return ProtocolOutcome::NeedsAuth(
-      "缺少 Gemini 登录 Cookie（需包含 __Secure-1PSID），请在外部浏览器登录 gemini.google.com 后导入 Cookie".to_string(),
+      "Missing Gemini sign-in cookie (must contain __Secure-1PSID). Sign in at gemini.google.com in your browser, then import the full Cookie header".to_string(),
     );
   }
   if force_refresh {
@@ -634,7 +634,7 @@ pub async fn resolve_session_info(
     Ok(r) => r,
     Err(err) => {
       return ProtocolOutcome::FallbackWebView(format!(
-        "连接 Gemini 失败: {}",
+        "Failed to connect to Gemini: {}",
         format_reqwest_error(&err)
       ));
     }
@@ -650,30 +650,30 @@ pub async fn resolve_session_info(
   if status == 401 || status == 403 || final_host.contains("accounts.google.com") {
     invalidate_account_caches(account_uuid);
     return ProtocolOutcome::NeedsAuth(
-      "Gemini 登录态已失效或触发 Google 安全验证，请在外部浏览器重新登录后导入最新 Cookie"
+      "Gemini session expired or Google security check triggered. Sign in again in your browser and import the full latest Cookie header (not only __Secure-1PSID / __Secure-1PSIDTS)"
         .to_string(),
     );
   }
   if status == 429 {
     return ProtocolOutcome::FallbackWebView(
-      "Gemini 当前触发频控 (HTTP 429)，已熔断请求，请稍后再试或检查固定代理 IP".to_string(),
+      "Gemini rate limited (HTTP 429); wait and retry or check proxy IP".to_string(),
     );
   }
   if !(200..300).contains(&status) {
-    return ProtocolOutcome::FallbackWebView(format!("访问 Gemini 页面失败 (HTTP {status})"));
+    return ProtocolOutcome::FallbackWebView(format!("Failed to load Gemini page (HTTP {status})"));
   }
 
   let html = match resp.text().await {
     Ok(t) => t,
     Err(err) => {
-      return ProtocolOutcome::FallbackWebView(format!("读取 Gemini 页面响应失败: {err}"));
+      return ProtocolOutcome::FallbackWebView(format!("Failed to read Gemini page response: {err}"));
     }
   };
 
   let Some(snlm0e) = extract_str_token(&html, "SNlM0e") else {
     invalidate_account_caches(account_uuid);
     return ProtocolOutcome::NeedsAuth(
-      "未能提取 Gemini 会话令牌 (SNlM0e)，Cookie 可能已过期，请从外部浏览器重新导入".to_string(),
+      "Could not extract Gemini session token (SNlM0e). Cookie set is incomplete or expired — paste the full Cookie header from a signed-in Gemini browser session, not only __Secure-1PSID / __Secure-1PSIDTS".to_string(),
     );
   };
 
