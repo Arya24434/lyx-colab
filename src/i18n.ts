@@ -772,6 +772,7 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
   [/^(\d+(?:\.\d+)?)%（剩余\s*(.+?)）$/, (_, pct, rem) => `${pct}% (${rem} left)`],
   [/^剩余\s*(\d+(?:\.\d+)?)%$/, (_, pct) => `${pct}% left`],
   [/^剩余(?:额度)?\s*(.+)$/, (_, rem) => `${rem} left`],
+  [/^总可用\s*(.+?)\s*(?:积分|credits)$/, (_, n) => language === "id" ? `Total tersedia ${n} credits` : `Total available ${n} credits`],
   [/^余\s*(.+?)\s*积分$/, (_, rem) => `${rem} credits left`],
   [/^余\s*(.+)$/, (_, rem) => `${rem} left`],
   [/^(.+?)\s*积分$/, (_, n) => `${n} credits`],
@@ -891,7 +892,7 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
 // match exact keys; translate known fragments so no Chinese reaches the UI.
 const BACKEND_FRAGMENTS: ReadonlyArray<readonly [string, string, string]> = [
   // [zh, id, en]
-  ["每日积分", "Kredit harian", "Daily credits"], ["每日", "Harian", "Daily"],
+  ["每日积分", "Kredit harian", "Daily credits"], ["总可用", "Total tersedia", "Total available"], ["可用积分", "Kredit tersedia", "Available credits"], ["周期积分", "Kredit periodik", "Periodic credits"], ["额外积分", "Kredit tambahan", "Bonus credits"], ["每日", "Harian", "Daily"],
   ["每月", "Bulanan", "Monthly"], ["每周", "Mingguan", "Weekly"],
   ["上限", "batas", "limit"], ["限额", "batas", "limit"], ["额度", "kuota", "quota"],
   ["积分", "kredit", "credits"], ["剩余", "tersisa", "left"], ["已用", "terpakai", "used"],
