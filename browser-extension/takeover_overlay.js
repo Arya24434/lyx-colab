@@ -110,10 +110,10 @@
       <div class="frame" id="dh-frame"></div>
       <div class="bar" id="dh-bar">
         <span class="dot"></span>
-        <span class="label" id="dh-label">叠号 AI 正在运行…</span>
-        <button class="btn warn" id="dh-takeover-btn" type="button">人工接管</button>
-        <button class="btn primary" id="dh-resume-btn" type="button" style="display:none;">交还 AI 继续</button>
-        <button class="btn danger" id="dh-stop-btn" type="button">停止</button>
+        <span class="label" id="dh-label">LyxColab AI is running…</span>
+        <button class="btn warn" id="dh-takeover-btn" type="button">Take Over</button>
+        <button class="btn primary" id="dh-resume-btn" type="button" style="display:none;">Hand Back to AI</button>
+        <button class="btn danger" id="dh-stop-btn" type="button">Stop</button>
       </div>
     `;
 
@@ -151,13 +151,13 @@
       (takeover
         ? isEn
           ? "AI paused — take over directly in the page"
-          : "已暂停 AI，你可直接操作页面"
+          : "AI paused; you can use the page directly"
         : isEn
         ? "LyxColab AI controlling page…"
-        : "叠号 AI 正在操控…");
-    takeBtn.textContent = isEn ? "Take Over" : "人工接管";
-    resBtn.textContent = isEn ? "Hand Back to AI" : "交还 AI 继续";
-    stopBtn.textContent = isEn ? "Stop" : "停止";
+        : "LyxColab AI is controlling…");
+    takeBtn.textContent = true ? "Take Over" : "Take Over";
+    resBtn.textContent = true ? "Hand Back to AI" : "Hand Back to AI";
+    stopBtn.textContent = true ? "Stop" : "Stop";
     takeBtn.style.display = takeover ? "none" : "inline-block";
     resBtn.style.display = takeover ? "inline-block" : "none";
   }

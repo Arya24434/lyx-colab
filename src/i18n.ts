@@ -1,7 +1,7 @@
 import { english } from "./locales/en";
 import { indonesian } from "./locales/id";
 
-export type AppLanguage = "zh-CN" | "en" | "id";
+export type AppLanguage = "en" | "id";
 
 const LANGUAGE_STORAGE_KEY = "maam_language";
 const translations: Readonly<Record<string, string>> = english;
@@ -20,7 +20,8 @@ function lookup(source: string): string | undefined {
 function loadLanguage(): AppLanguage {
   try {
     const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (saved === "zh-CN" || saved === "en" || saved === "id") return saved;
+    if (saved === "en" || saved === "id") return saved;
+    // LyxColab ships Indonesian + English only: any saved zh/ja/etc migrates to Indonesian.
   } catch {
   }
   // LyxColab default: Bahasa Indonesia on fresh install (saved choice wins).
@@ -405,6 +406,25 @@ const BACKEND_EXACT_EN: Readonly<Record<string, string>> = {
   "控制队列：空闲": "Control Queue: Idle",
   "控制队列：执行中 {0} ({1}) · 排队 {2}": "Control Queue: Running {0} ({1}) · Waiting {2}",
   "刷新队列": "Refresh Queue",
+  "下载响应重定向到了非 HTTPS 地址": "Download response redirected to a non-HTTPS address",
+  "不支持的 Windows 安装包格式": "Unsupported Windows installer format",
+  "仅允许通过 HTTPS 下载更新包": "Updates may only be downloaded over HTTPS",
+  "仅支持打开 HTTPS 链接": "Only HTTPS links can be opened",
+  "当前处于开发运行模式，已解压新版本到目录，请手动替换": "Dev mode: new version extracted to folder; replace manually",
+  "当前应用目录无写入权限，已打开新版本所在目录，请手动拖入替换": "No write permission in app folder; opened new version folder for manual replace",
+  "无效的更新包下载地址": "Invalid update download URL",
+  "无效的链接地址": "Invalid link URL",
+  "无法定位当前应用所在目录": "Cannot locate current app folder",
+  "更新包中未找到 .app 应用目录": "No .app bundle found in update package",
+  "更新包路径异常": "Invalid update package path",
+  "更新响应重定向到了非 HTTPS 地址": "Update response redirected to a non-HTTPS address",
+  "更新地址缺少主机名": "Update URL is missing a host name",
+  "更新已就绪，正在重启应用...": "Update ready, restarting app...",
+  "正在下载更新包...": "Downloading update...",
+  "正在启动安装程序...": "Starting installer...",
+  "正在校验更新包完整性...": "Verifying update integrity...",
+  "正在解压新版本应用...": "Extracting new version...",
+  "解压更新压缩包失败": "Failed to extract update archive",
 };
 
 const BACKEND_EXACT_ID: Readonly<Record<string, string>> = {
@@ -773,9 +793,10 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
   [/^剩余\s*(\d+(?:\.\d+)?)%$/, (_, pct) => `${pct}% left`],
   [/^剩余(?:额度)?\s*(.+)$/, (_, rem) => `${rem} left`],
   [/^总可用\s*(.+?)\s*(?:积分|credits)$/, (_, n) => language === "id" ? `Total tersedia ${n} credits` : `Total available ${n} credits`],
-  [/^余\s*(.+?)\s*积分$/, (_, rem) => `${rem} credits left`],
+  [/^余\s*(.+?)\s*积分$/, (_, rem) => language === "id" ? `Sisa ${rem} kredit` : `${rem} credits left`],
   [/^余\s*(.+)$/, (_, rem) => `${rem} left`],
-  [/^(.+?)\s*积分$/, (_, n) => `${n} credits`],
+  [/^(每日|周期|额外|可用)积分$/, (_, k) => language === "id" ? ({ "每日": "Kredit harian", "周期": "Kredit periodik", "额外": "Kredit tambahan", "可用": "Kredit tersedia" } as Record<string,string>)[k] : ({ "每日": "Daily credits", "周期": "Periodic credits", "额外": "Bonus credits", "可用": "Available credits" } as Record<string,string>)[k]],
+  [/^(.+?)\s*积分$/, (_, n) => `${/^[\u4e00-\u9fff]/.test(n) ? tBackend(n) : n} credits`],
   [/^Credits 余额\s*(.+)$/, (_, bal) => `Credits: ${bal}`],
   [/^当前\s*(.+?)\s*\/\s*(.+)$/, (_, cur, max) => `${cur} / ${max}`],
   [/^今天\s*(.+?)\s*重置$/, (_, tm) => `Resets today ${tm}`],
@@ -832,7 +853,7 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
   [/^GitHub Gist 连接成功，已检测到文件\s*(.+)$/, (_, file) => `Connected to GitHub Gist; found file ${file}`],
   [/^GitHub Gist 连接成功（尚未包含\s*(.+?)，上传后将写入）$/, (_, file) => `Connected to GitHub Gist (${file} not found yet; will create on upload)`],
   [/^GitHub Token 验证通过（(.+?)），首次上传将自动创建私有 Gist$/, (_, login) => `GitHub Token verified (${login}); first upload will create a private Gist`],
-  [/^(打开独立会话页面失败|连接云同步服务失败|页面加载失败|OpenAI 授权失败|拉起系统浏览器完成 Google 授权失败|拉起系统浏览器失败|Hark 授权失败|写入 Cookie 失败|读取账号 Cookie 失败|访问 Windows WebView2 失败|提交账号记录写盘失败|下载更新包失败|网络请求失败|拉取交流群配置失败|加密上传失败|上传到 Cloudflare 槽位失败|上传到 GitHub Gist 失败|上传到 HTTP 端点失败|从 GitHub Gist 拉取失败|从 Cloudflare 槽位拉取失败|从 HTTP 端点拉取失败|构造 WS 请求失败|连接实时同步通道失败|创建媒体缓存目录失败|写入下载媒体失败|序列化增量事件失败|编码增量事件失败|编码加密附件失败|Muse lease-vm 失败|无法创建临时下载目录|代理配置未就绪)[:：]?\s*(.*)$/, (_, prefix, rest) => {
+  [/^(打开独立会话页面失败|连接云同步服务失败|页面加载失败|OpenAI 授权失败|拉起系统浏览器完成 Google 授权失败|拉起系统浏览器失败|Hark 授权失败|写入 Cookie 失败|读取账号 Cookie 失败|访问 Windows WebView2 失败|提交账号记录写盘失败|下载更新包失败|网络请求失败|加密上传失败|上传到 Cloudflare 槽位失败|上传到 GitHub Gist 失败|上传到 HTTP 端点失败|从 GitHub Gist 拉取失败|从 Cloudflare 槽位拉取失败|从 HTTP 端点拉取失败|构造 WS 请求失败|连接实时同步通道失败|创建媒体缓存目录失败|写入下载媒体失败|序列化增量事件失败|编码增量事件失败|编码加密附件失败|Muse lease-vm 失败|无法创建临时下载目录|代理配置未就绪)[:：]?\s*(.*)$/, (_, prefix, rest) => {
     const labelMap: Record<string, string> = {
       "打开独立会话页面失败": "Failed to open session",
       "连接云同步服务失败": "Cloud sync connection failed",
@@ -852,7 +873,6 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
       "提交账号记录写盘失败": "Failed to save account record",
       "下载更新包失败": "Failed to download update",
       "网络请求失败": "Network request failed",
-      "拉取交流群配置失败": "Failed to fetch community info",
       "加密上传失败": "Encrypted upload failed",
       "上传到 Cloudflare 槽位失败": "Cloudflare upload failed",
       "上传到 GitHub Gist 失败": "GitHub Gist upload failed",
@@ -921,8 +941,17 @@ function translateBackendFragments(source: string): string {
   return out.replace(/\s{2,}/g, " ").trim();
 }
 
+// Backend quota labels now emit English at source; Indonesian rendering maps here.
+const ENGLISH_LABEL_ID: Readonly<Record<string, string>> = {
+  "Daily credits": "Kredit harian", "Periodic credits": "Kredit periodik",
+  "Bonus credits": "Kredit tambahan", "Available credits": "Kredit tersedia",
+  "Daily limit": "Batas harian", "Monthly limit": "Batas bulanan",
+  "Weekly limit": "Batas mingguan", "Depleted": "Habis", "Connected": "Terhubung",
+};
 export function tBackend(source: string): string {
-  if (language === "zh-CN" || !source || !CJK_RE.test(source)) {
+  if (!source) return source;
+  if (language === "id" && Object.hasOwn(ENGLISH_LABEL_ID, source.trim())) return ENGLISH_LABEL_ID[source.trim()];
+  if (!CJK_RE.test(source)) {
     return source;
   }
   const trimmed = source.trim();
@@ -942,7 +971,9 @@ export function tBackend(source: string): string {
       return formatter(...match);
     }
   }
-  return translateBackendFragments(trimmed);
+  const fragmented = translateBackendFragments(trimmed);
+  // Hard guarantee (id/en only): unknown backend text never renders Han.
+  return fragmented.replace(/[\u3400-\u9fff\uf900-\ufaff]+/g, "").replace(/\s{2,}/g, " ").replace(/^\s*[:：·\-]\s*/, "").trim() || (language === "id" ? "Status tidak dikenal" : "Unknown status");
 }
 
 export function tError(err: unknown): string {

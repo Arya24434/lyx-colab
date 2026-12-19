@@ -668,13 +668,13 @@ pub fn format_extracted_documents_block(attachments: &[DirectUploadAttachment]) 
     if let Some(text) = extract_attachment_text(att) {
       let clipped = clip_with_notice(&text, remaining.min(MAX_CHARS_PER_DOC));
       remaining = remaining.saturating_sub(clipped.chars().count());
-      sections.push(format!("[附件文档内容: {}]\n{}", att.name, clipped));
+      sections.push(format!("[Attached document content: {}]\n{}", att.name, clipped));
       if remaining == 0 {
         break;
       }
     } else if file_ext_lower(&att.name) == "pdf" || mime == "application/pdf" {
       sections.push(format!(
-        "[附件文档: {}]\n（未能提取到可选中文本，可能为扫描图片版 PDF 或受密码保护）",
+        "[Attached document: {}]\n(no selectable text extracted; may be a scanned-image PDF or password-protected)",
         att.name
       ));
     }

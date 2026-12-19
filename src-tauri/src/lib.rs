@@ -1040,18 +1040,15 @@ async fn set_app_language(
   }
   // Backend notifications only distinguish Chinese vs non-Chinese;
   // Indonesian uses the non-Chinese (English) notification strings.
-  let english = match language.as_str() {
-    "en" | "id" => true,
-    "zh-CN" => false,
-    _ => return Err("Unsupported app language".to_string()),
-  };
+  // LyxColab ships Indonesian + English only; anything else migrates to Indonesian.
+  let language = if language == "en" { "en" } else { "id" };
+  let english = true;
   app.state::<Arc<SessionManager>>().set_ui_language(english);
 
   #[cfg(desktop)]
   {
     let (toggle, quit, tooltip) = match language.as_str() {
       "id" => ("Tampilkan / Sembunyikan Jendela", "Keluar dari LyxColab", "LyxColab · Pengelola Akun AI"),
-      "zh-CN" => ("显示 / 隐藏窗口", "退出LyxColab", "LyxColab · AI 助手账号切换器"),
       _ => ("Show / Hide Window", "Quit LyxColab", "LyxColab · AI Account Manager"),
     };
     let items = app.state::<TrayItems>();
@@ -3028,15 +3025,6 @@ async fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
   updater::open_external_url(&app, &url).await
 }
 
-#[tauri::command]
-async fn get_community_qr(force: Option<bool>) -> Result<updater::CommunityQrInfo, String> {
-  updater::fetch_community_qr(force.unwrap_or(false)).await
-}
-
-#[tauri::command]
-async fn get_special_thanks(force: Option<bool>) -> Result<updater::SpecialThanksInfo, String> {
-  updater::fetch_special_thanks(force.unwrap_or(false)).await
-}
 
 #[tauri::command]
 async fn window_control(
@@ -3546,8 +3534,6 @@ pub fn run() {
       reset_site_adapter_overrides,
       check_for_updates,
       download_and_install_update,
-      get_community_qr,
-      get_special_thanks,
       window_control,
       open_external_url,
       export_sync_bundle,

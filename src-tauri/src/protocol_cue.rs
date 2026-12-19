@@ -643,7 +643,7 @@ fn build_cue_quota(
         let left_i = left.max(0.0).round() as i64;
         let used_pct = if left_i <= 0 { Some(100) } else { None };
         let plan_value = if left_i <= 0 {
-          "已用尽（剩余 0）".to_string()
+          "Depleted (0 left)".to_string()
         } else {
           format!("余 {left_i} 积分")
         };
@@ -709,11 +709,11 @@ fn build_cue_quota(
     let rem_i = rem_daily.round() as i64;
     let cap_i = cap_daily.round() as i64;
     let plan_label = if refresh_interval == "daily" {
-      "每日积分".to_string()
+      "Daily credits".to_string()
     } else if !membership.is_empty() {
-      format!("{} 积分", membership.to_ascii_uppercase())
+      format!("{} credits", membership.to_ascii_uppercase())
     } else {
-      "周期积分".to_string()
+      "Periodic credits".to_string()
     };
     let extra_pool = total
       .map(|t| (t - rem_daily).max(0.0))
@@ -722,14 +722,14 @@ fn build_cue_quota(
       });
     let extra_i = extra_pool.round() as i64;
     let plan_value = if rem_i <= 0 {
-      "已用尽（剩余 0）".to_string()
+      "Depleted (0 left)".to_string()
     } else {
-      format!("{used_pct}%（剩余 {rem_i}）")
+      format!("{used_pct}% ({rem_i} left)")
     };
     let (extra_label, extra_value, extra_used_percent) = if extra_i > 0 {
       (
-        Some("额外积分".to_string()),
-        Some(format!("余 {extra_i}")),
+        Some("Bonus credits".to_string()),
+        Some(format!("{extra_i} left")),
         None,
       )
     } else {
@@ -738,11 +738,11 @@ fn build_cue_quota(
     let detail = QuotaDetail {
       plan_label,
       plan_value: plan_value.clone(),
-      plan_subtext: Some(format!("余 {rem_i}/{cap_i} 积分")),
+      plan_subtext: Some(format!("{rem_i}/{cap_i} credits left")),
       plan_used_percent: Some(used_pct),
       extra_label,
       extra_value,
-      extra_subtext: total.map(|t| format!("总可用 {} 积分", t.round() as i64)),
+      extra_subtext: total.map(|t| format!("Total available {} credits", t.round() as i64)),
       extra_used_percent,
     };
     return (Some(plan_value), Some(rem_pct), Some(detail));
@@ -756,19 +756,19 @@ fn build_cue_quota(
   }
   let rem_i = rem_total.round() as i64;
   let plan_label = if !membership.is_empty() {
-    format!("{} 积分", membership.to_ascii_uppercase())
+    format!("{} credits", membership.to_ascii_uppercase())
   } else {
-    "可用积分".to_string()
+    "Available credits".to_string()
   };
   let (plan_value, used_pct, rem_pct) = if rem_i <= 0 {
-    ("已用尽（剩余 0）".to_string(), Some(100), Some(0))
+    ("Depleted (0 left)".to_string(), Some(100), Some(0))
   } else {
-    (format!("余 {rem_i} 积分"), None, None)
+    (format!("{rem_i} credits left"), None, None)
   };
   let detail = QuotaDetail {
     plan_label,
     plan_value: plan_value.clone(),
-    plan_subtext: Some(format!("剩余 {rem_i} 积分")),
+    plan_subtext: Some(format!("{rem_i} credits left")),
     plan_used_percent: used_pct,
     extra_label: None,
     extra_value: None,

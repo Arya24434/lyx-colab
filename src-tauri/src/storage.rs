@@ -88,15 +88,15 @@ pub struct WebDavConfig {
   pub sync_device_id: String,
   #[serde(default)]
   pub sync_events_cursor: u64,
-  #[serde(default = "default_true")]
+  #[serde(default)]
   pub sync_realtime_enabled: bool,
   #[serde(default)]
   pub auto_sync_enabled: bool,
-  #[serde(default = "default_true")]
+  #[serde(default)]
   pub auto_pull_on_startup: bool,
-  #[serde(default = "default_true")]
+  #[serde(default)]
   pub auto_push_on_auth: bool,
-  #[serde(default = "default_true")]
+  #[serde(default)]
   pub auto_pull_on_resume: bool,
   #[serde(default = "default_auto_push_interval_mins")]
   pub auto_push_interval_mins: u16,
@@ -150,11 +150,11 @@ impl Default for WebDavConfig {
       slot_id: "default".to_string(),
       sync_device_id: String::new(),
       sync_events_cursor: 0,
-      sync_realtime_enabled: true,
+      sync_realtime_enabled: false,
       auto_sync_enabled: false,
-      auto_pull_on_startup: true,
-      auto_push_on_auth: true,
-      auto_pull_on_resume: true,
+      auto_pull_on_startup: false,
+      auto_push_on_auth: false,
+      auto_pull_on_resume: false,
       auto_push_interval_mins: default_auto_push_interval_mins(),
       auto_include_proxy: false,
       auto_include_full_config: false,
@@ -169,11 +169,11 @@ impl Default for WebDavConfig {
 pub fn default_global_shortcut() -> String {
   #[cfg(target_os = "macos")]
   {
-    "CommandOrControl+Shift+M".to_string()
+    "CommandOrControl+Shift+L".to_string()
   }
   #[cfg(not(target_os = "macos"))]
   {
-    "CommandOrControl+Shift+M".to_string()
+    "CommandOrControl+Shift+L".to_string()
   }
 }
 
@@ -263,7 +263,7 @@ fn default_translation_engine() -> String {
 }
 
 fn default_translation_target_lang() -> String {
-  "zh-CN".to_string()
+  "id".to_string()
 }
 
 fn default_translation_secondary_lang() -> String {
@@ -752,7 +752,7 @@ pub struct AppSettings {
   pub download_directory: Option<PathBuf>,
   #[serde(default)]
   pub auto_approve: bool,
-  #[serde(default)]
+  #[serde(default = "default_true")]
   pub isolate_same_proxy_keep_alive: bool,
   #[serde(default = "default_max_warm_desktop_views")]
   pub max_warm_desktop_views: u8,
@@ -816,7 +816,7 @@ impl Default for AppSettings {
       ui_zoom_percent: default_ui_zoom_percent(),
       download_directory: None,
       auto_approve: false,
-      isolate_same_proxy_keep_alive: false,
+      isolate_same_proxy_keep_alive: true,
       max_warm_desktop_views: default_max_warm_desktop_views(),
       idle_reclaim_mins: default_idle_reclaim_mins(),
       silent_sync_interval_mins: default_silent_sync_interval_mins(),

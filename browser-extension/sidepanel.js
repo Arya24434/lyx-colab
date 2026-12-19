@@ -1,78 +1,78 @@
 const I18N = {
-  zh: {
-    brand: "叠号伴侣",
-    connected: "已连接",
-    connecting: "连接中",
-    authenticating: "鉴权中",
-    disconnected: "未连接",
-    auth_failed: "密钥错误",
-    port: "本地端口",
-    token: "配对密钥",
-    tokenPlaceholder: "从叠号设置复制密钥",
-    saveReconnect: "保存并重连",
-    cfgHint: "在叠号桌面端「设置 → Chrome 浏览器伴侣」开启服务并复制配对密钥。",
-    noAccounts: "暂无可用已登录账号，请在叠号登录或配置 API/CLI",
-    connectFirst: "请先在右上角⚙配置并连接叠号桌面端...",
-    modeChat: "页面问答",
-    modeAgent: "自动操控",
-    includePage: "带网页",
-    includeShot: "带截图",
-    emptyTitle: "使用叠号里的任意 AI 操控当前浏览器",
-    emptyDesc: "支持 Muse、Hark、Cue、ChatGPT Dot、小豆及自定义 API/CLI，保留各账号独立登录态与代理。",
-    inputPlaceholderChat: "针对当前网页提问（Enter 发送，Shift+Enter 换行）",
-    inputPlaceholderAgent: "输入要自动完成的网页任务，例如：提取本页价格并填入表格（Enter 启动）",
-    clear: "清空",
-    stop: "停止",
-    send: "发送",
-    you: "我",
+  id: {
+    brand: "LyxColab Companion",
+    connected: "Terhubung",
+    connecting: "Menghubungkan",
+    authenticating: "Autentikasi",
+    disconnected: "Offline",
+    auth_failed: "Token salah",
+    port: "Port lokal",
+    token: "Token pasangan",
+    tokenPlaceholder: "Tempel token dari pengaturan LyxColab",
+    saveReconnect: "Simpan & Hubungkan Ulang",
+    cfgHint: "Aktifkan Chrome Companion di Pengaturan LyxColab Desktop dan salin token pasangan.",
+    noAccounts: "Belum ada akun masuk yang tersedia di LyxColab",
+    connectFirst: "Konfigurasi dan hubungkan LyxColab Desktop dulu...",
+    modeChat: "Chat Halaman",
+    modeAgent: "Agen Otomatis",
+    includePage: "Teks Halaman",
+    includeShot: "Screenshot",
+    emptyTitle: "Kendalikan Chrome dengan Akun Apa Pun di LyxColab",
+    emptyDesc: "Mendukung Muse, Cue, ChatGPT Dot, Gemini dan API/CLI kustom dengan sesi dan proxy terpisah.",
+    inputPlaceholderChat: "Tanya tentang halaman ini (Enter kirim, Shift+Enter baris baru)",
+    inputPlaceholderAgent: "Jelaskan tugas browser yang ingin diotomatiskan (Enter mulai)",
+    clear: "Bersihkan",
+    stop: "Berhenti",
+    send: "Kirim",
+    you: "Saya",
     externalTag: "API/CLI",
-    visionTag: "支持截图",
-    approvalTitle: "高危操作确认",
-    approveBtn: "允许执行",
-    rejectBtn: "拒绝并终止",
-    userStepTitle: "需要人工操作",
-    resumeBtn: "我已完成，继续执行",
-    cancelled: "任务已取消",
-    stepPrefix: "步骤",
-    loadingReply: "正在思考或读取页面...",
-    takeoverBtn: "人工接管",
+    visionTag: "Vision",
+    approvalTitle: "Persetujuan Tindakan Sensitif",
+    approveBtn: "Izinkan",
+    rejectBtn: "Tolak",
+    userStepTitle: "Langkah Manual Diperlukan",
+    resumeBtn: "Selesai, Lanjutkan",
+    cancelled: "Tugas dibatalkan",
+    stepPrefix: "Langkah",
+    loadingReply: "Berpikir...",
+    takeoverBtn: "Ambil Alih",
     engineCdp: "CDP",
     engineDom: "DOM",
-    clipBtn: "剪藏",
-    clipSave: "保存到笔记本",
-    clipClose: "收起",
-    clipSaving: "保存中...",
-    clipSaved: "已保存到「{0}」",
-    saveReplyNote: "存笔记",
-    savedReplyNote: "已存 ✓",
-    noteConfirm: "确认执行",
-    noteReject: "忽略",
-    noteUndo: "撤销",
-    noteStatusExecuted: "已执行",
-    noteStatusPending: "待确认",
-    noteStatusRejected: "已忽略",
-    noteStatusUndone: "已撤销",
-    noteStatusError: "失败",
-    noteKindCreate: "新建",
-    noteKindAppend: "追加",
-    noteKindReplace: "改写",
-    noteKindDelete: "删除",
-    noteKindRead: "读取",
-    refreshAccountsTitle: "刷新账号",
-    settingsTitle: "连接设置",
-    includeShotTitle: "仅支持图片输入的账号生效",
-    clipNoteTitle: "把网页内容保存到笔记本",
-    clipTitlePlaceholder: "笔记标题（留空用当前网页标题）",
-    clipModeCreate: "新建笔记",
-    clipModeAppend: "追加到已有笔记",
-    clipScopeAuto: "智能（有选中取选中）",
-    clipScopePage: "整页可见正文",
-    updateReloading: "正在自动热更新至 v{0}…",
-    updatePendingIdle: "发现新版 v{0}，任务完成后自动更新",
-    updateUpdated: "✓ 已自动热更新至 v{0}",
-    updateManualRequired: "桌面端已升级至 v{0}（当前 v{1}），若使用自选目录请重新加载",
-    updateNowBtn: "立即更新",
-    updateRetryBtn: "重试",
+    clipBtn: "Klip",
+    clipSave: "Simpan ke Catatan",
+    clipClose: "Tutup",
+    clipSaving: "Menyimpan...",
+    clipSaved: "Disimpan ke "{0}"",
+    saveReplyNote: "Simpan Catatan",
+    savedReplyNote: "Tersimpan ✓",
+    noteConfirm: "Terapkan",
+    noteReject: "Abaikan",
+    noteUndo: "Urungkan",
+    noteStatusExecuted: "Diterapkan",
+    noteStatusPending: "Menunggu",
+    noteStatusRejected: "Diabaikan",
+    noteStatusUndone: "Diurungkan",
+    noteStatusError: "Gagal",
+    noteKindCreate: "Baru",
+    noteKindAppend: "Tambah",
+    noteKindReplace: "Ganti",
+    noteKindDelete: "Hapus",
+    noteKindRead: "Baca",
+    refreshAccountsTitle: "Segarkan akun",
+    settingsTitle: "Pengaturan koneksi",
+    includeShotTitle: "Hanya untuk akun yang mendukung input gambar",
+    clipNoteTitle: "Simpan isi halaman ke Catatan",
+    clipTitlePlaceholder: "Judul catatan (kosong = judul halaman)",
+    clipModeCreate: "Catatan Baru",
+    clipModeAppend: "Tambah ke Catatan",
+    clipScopeAuto: "Pintar (pilihan atau halaman)",
+    clipScopePage: "Seluruh teks terlihat",
+    updateReloading: "Memperbarui ekstensi otomatis ke v{0}…",
+    updatePendingIdle: "v{0} siap — diperbarui otomatis setelah tugas selesai",
+    updateUpdated: "✓ Diperbarui otomatis ke v{0}",
+    updateManualRequired: "Desktop diperbarui ke v{0} (saat ini v{1}). Muat ulang folder jika kustom",
+    updateNowBtn: "Perbarui sekarang",
+    updateRetryBtn: "Coba lagi",
   },
   en: {
     brand: "LyxColab Companion",
@@ -153,7 +153,7 @@ const I18N = {
 
 const RELOAD_SNAPSHOT_KEY = "diehao_reload_snapshot";
 
-let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+let lang = (navigator.language || "").toLowerCase().startsWith("id") ? "id" : "en";
 let mode = "chat";
 let state = {
   connectionStatus: "disconnected",
@@ -170,16 +170,16 @@ let messages = []; // { id, role: 'user'|'assistant'|'error', label, text, steps
 const $ = (sel) => document.querySelector(sel);
 
 function tr(key) {
-  return I18N[lang][key] || I18N.zh[key] || key;
+  return I18N[lang][key] || I18N.en[key] || key;
 }
 
 function applyLanguage() {
-  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.documentElement.lang = lang;
   document.title = tr("brand");
   const ver = chrome.runtime.getManifest?.()?.version || "";
   const verEl = $("#version-badge");
   if (verEl) verEl.textContent = ver ? `v${ver}` : "";
-  $("#lang-btn").textContent = lang === "zh" ? "EN" : "中";
+  $("#lang-btn").textContent = lang === "id" ? "EN" : "ID";
   $("#refresh-btn").title = tr("refreshAccountsTitle");
   $("#settings-toggle-btn").title = tr("settingsTitle");
   $("#wrap-include-shot").title = tr("includeShotTitle");
@@ -793,7 +793,7 @@ $("#settings-toggle-btn").addEventListener("click", () => {
 });
 
 $("#lang-btn").addEventListener("click", () => {
-  lang = lang === "zh" ? "en" : "zh";
+  lang = lang === "id" ? "en" : "id";
   void chrome.storage.local.set({ diehao_panel_lang: lang });
   applyLanguage();
 });
@@ -919,7 +919,7 @@ async function bootstrap() {
     "diehao_panel_mode",
     RELOAD_SNAPSHOT_KEY,
   ]);
-  if (saved?.diehao_panel_lang === "zh" || saved?.diehao_panel_lang === "en") {
+  if (saved?.diehao_panel_lang === "id" || saved?.diehao_panel_lang === "en") {
     lang = saved.diehao_panel_lang;
   }
   if (typeof saved?.diehao_selected_account === "string") {
