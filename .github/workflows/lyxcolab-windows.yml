@@ -1,15 +1,11 @@
 name: LyxColab Windows build
-
-# Manual only. Builds the NSIS installer and uploads it as an artifact.
-# No auto-release: publishing a GitHub Release (the OTA channel) is a
-# separate, deliberate step. No private Pro overlay, no signing secrets:
-# the installer is unsigned (SmartScreen "More info -> Run anyway").
 on:
   workflow_dispatch:
-
+  push:
+    branches: [main]
+    paths: ["package.json"]
 permissions:
-  contents: read
-
+  contents: write
 jobs:
   windows:
     name: Windows x64 NSIS
@@ -17,8 +13,6 @@ jobs:
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -33,22 +27,44 @@ jobs:
       - name: Fetch sing-box sidecar binaries
         run: node scripts/fetch-sing-box.mjs --targets x86_64-pc-windows-msvc
       - name: Build NSIS installer
-        # DIEHAO_SERVER_URL intentionally unset: telemetry/official server
-        # stays inert in LyxColab builds (phone-home policy, src/main.ts).
         run: npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis --config src-tauri/tauri.desktop.conf.json --ci
-      - name: Checksum installer
+      - name: Checksum + latest.json
         shell: pwsh
         run: |
           $exe = Get-ChildItem "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
           if (-not $exe) { throw "NSIS installer not found" }
           $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
           "$hash  $($exe.Name)" | Out-File -Encoding ascii "$($exe.FullName).sha256"
-          Write-Host "Installer: $($exe.Name)"
-          Write-Host "SHA256: $hash"
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $manifest = [ordered]@{
+            version = $version
+            notes = "LyxColab v$version"
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            release_page_url = "https://github.com/Arya24434/lyx-colab/releases/tag/v$version"
+            platforms = [ordered]@{ windows = [ordered]@{
+              url = "https://github.com/Arya24434/lyx-colab/releases/download/v$version/$($exe.Name)"
+              sha256 = $hash
+              filename = $exe.Name
+              size = $exe.Length
+            } }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Out-File -Encoding utf8 "latest.json"
+          "VERSION=$version" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
+          "EXE_PATH=$($exe.FullName)" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
       - uses: actions/upload-artifact@v7
         with:
           name: lyxcolab-windows-x64-nsis
           path: |
             src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
             src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.sha256
+            latest.json
           if-no-files-found: error
+      - name: Publish GitHub Release (OTA channel)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v$env:VERSION"
+          gh release view $tag --repo Arya24434/lyx-colab 2>$null
+          if ($LASTEXITCODE -eq 0) { Write-Host "Release $tag exists, skip publish."; exit 0 }
+          gh release create $tag "$env:EXE_PATH" "latest.json" --repo Arya24434/lyx-colab --title "LyxColab $tag" --notes "LyxColab $tag - manual OTA update channel."
