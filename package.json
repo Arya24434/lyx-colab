@@ -1,8 +1,8 @@
 {
-  "name": "multi-agent-account-manager",
+  "name": "lyxcolab",
   "private": true,
   "version": "0.1.2",
-  "homepage": "https://diehao.ldjx7.qzz.io",
+  "homepage": "https://github.com/Arya24434/lyx-colab",
   "type": "module",
   "scripts": {
     "dev": "vite",
