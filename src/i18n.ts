@@ -408,6 +408,25 @@ const BACKEND_EXACT_EN: Readonly<Record<string, string>> = {
 };
 
 const BACKEND_EXACT_ID: Readonly<Record<string, string>> = {
+  "下载响应重定向到了非 HTTPS 地址": "Unduhan dialihkan ke alamat non-HTTPS",
+  "不支持的 Windows 安装包格式": "Format penginstal Windows tidak didukung",
+  "仅允许通过 HTTPS 下载更新包": "Paket pembaruan hanya boleh diunduh lewat HTTPS",
+  "仅支持打开 HTTPS 链接": "Hanya tautan HTTPS yang dapat dibuka",
+  "当前处于开发运行模式，已解压新版本到目录，请手动替换": "Mode pengembangan: versi baru diekstrak ke folder, ganti manual",
+  "当前应用目录无写入权限，已打开新版本所在目录，请手动拖入替换": "Folder aplikasi tidak dapat ditulis; folder versi baru dibuka, seret untuk mengganti",
+  "无效的更新包下载地址": "Alamat unduhan pembaruan tidak valid",
+  "无效的链接地址": "Alamat tautan tidak valid",
+  "无法定位当前应用所在目录": "Tidak dapat menemukan folder aplikasi saat ini",
+  "更新包中未找到 .app 应用目录": "Folder .app tidak ditemukan dalam paket pembaruan",
+  "更新包路径异常": "Jalur paket pembaruan tidak normal",
+  "更新响应重定向到了非 HTTPS 地址": "Respons pembaruan dialihkan ke alamat non-HTTPS",
+  "更新地址缺少主机名": "Alamat pembaruan tidak memiliki nama host",
+  "更新已就绪，正在重启应用...": "Pembaruan siap, memulai ulang aplikasi…",
+  "正在下载更新包...": "Mengunduh paket pembaruan…",
+  "正在启动安装程序...": "Memulai penginstal…",
+  "正在校验更新包完整性...": "Memverifikasi integritas paket pembaruan…",
+  "正在解压新版本应用...": "Mengekstrak versi baru…",
+  "解压更新压缩包失败": "Gagal mengekstrak arsip pembaruan",
   "每日上限": "Batas harian",
   "周限额": "Batas mingguan",
   "5小时": "5 jam",
@@ -739,6 +758,13 @@ const BACKEND_EXACT_ID: Readonly<Record<string, string>> = {
 };
 
 const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[]) => string]> = [
+  [/^下载更新包失败（HTTP (\d+)）$/, (_, c) => language === "id" ? `Gagal mengunduh pembaruan (HTTP ${c})` : `Update download failed (HTTP ${c})`],
+  [/^检查更新失败（GitHub API HTTP (\d+)）$/, (_, c) => language === "id" ? `Gagal memeriksa pembaruan (GitHub API HTTP ${c})` : `Update check failed (GitHub API HTTP ${c})`],
+  [/^不支持的更新源主机: (.+)$/, (_, h) => language === "id" ? `Host sumber pembaruan tidak didukung: ${h}` : `Unsupported update host: ${h}`],
+  [/^(下载更新包失败|保存更新包失败|写入临时更新文件失败|创建临时更新文件失败|创建更新目录失败|创建网络客户端失败|创建解压目录失败|刷新缓存失败|启动安装程序失败|启动覆盖更新进程失败|打开 DMG 安装包失败|打开新版本目录失败|打开更新文件失败|扫描解压目录失败|获取缓存目录失败|解压任务中断|解析更新信息失败|读取下载数据失败|读取更新响应内容失败|调用 tar 解压失败|检查更新网络请求失败)[:：]\s*(.*)$/, (_, p, rest) => {
+    const idMap: Record<string,string> = {"下载更新包失败":"Gagal mengunduh pembaruan","保存更新包失败":"Gagal menyimpan pembaruan","写入临时更新文件失败":"Gagal menulis file pembaruan sementara","创建临时更新文件失败":"Gagal membuat file pembaruan sementara","创建更新目录失败":"Gagal membuat folder pembaruan","创建网络客户端失败":"Gagal membuat klien jaringan","创建解压目录失败":"Gagal membuat folder ekstraksi","刷新缓存失败":"Gagal menyegarkan cache","启动安装程序失败":"Gagal memulai penginstal","启动覆盖更新进程失败":"Gagal memulai proses pembaruan","打开 DMG 安装包失败":"Gagal membuka DMG","打开新版本目录失败":"Gagal membuka folder versi baru","打开更新文件失败":"Gagal membuka file pembaruan","扫描解压目录失败":"Gagal memindai folder ekstraksi","获取缓存目录失败":"Gagal mendapatkan folder cache","解压任务中断":"Ekstraksi terputus","解析更新信息失败":"Gagal mengurai info pembaruan","读取下载数据失败":"Gagal membaca data unduhan","读取更新响应内容失败":"Gagal membaca respons pembaruan","调用 tar 解压失败":"Gagal mengekstrak dengan tar","检查更新网络请求失败":"Permintaan jaringan pemeriksaan pembaruan gagal"};
+    return language === "id" ? `${idMap[p] ?? p}: ${rest}` : `${p}: ${rest}`;
+  }],
   [/^(.+?)\s*·\s*每日$/, (_, p) => `${tBackend(p)} · Daily`],
   [/^(.+?)\s*·\s*每月$/, (_, p) => `${tBackend(p)} · Monthly`],
   [/^(?:已使用|已用)\s*(\d+(?:\.\d+)?)%$/, (_, pct) => `Used ${pct}%`],
