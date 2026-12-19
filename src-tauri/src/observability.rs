@@ -17,7 +17,8 @@ const MAX_RING_LINES: usize = 600;
 const MAX_LINE_CHARS: usize = 600;
 const MAX_FEATURE_MAP_KEYS: usize = 128;
 
-static TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(true);
+// LyxColab: opt-in only; loaded settings may enable it, never the reverse.
+static TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(false);
 static STATE: OnceLock<ObservabilityState> = OnceLock::new();
 static PANIC_HOOK_ONCE: Once = Once::new();
 

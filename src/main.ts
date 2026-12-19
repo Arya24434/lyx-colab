@@ -18,7 +18,26 @@ function localizeAccountAlias(alias: string | null | undefined): string {
   return clean === "已登录账号" ? t("已登录账号") : (alias ?? "");
 }
 
+// LyxColab phone-home policy — SINGLE SOURCE OF TRUTH (owner decision 2026-12-19).
+// Maintenance rule: every telemetry/update behaviour reads THIS block only.
+// Never add a per-menu/per-surface phone-home flag; change it here, whole app follows.
+const LYXCOLAB_PHONE_HOME = {
+  // Telemetry is opt-in: default OFF. Only feature counts, version, platform.
+  telemetryDefaultEnabled: false,
+  // No automatic update check on launch/focus/online/interval.
+  autoUpdateCheckEnabled: false,
+  // Manual check stays visible but honest: no LyxColab update channel yet.
+  // TODO: point to the LyxColab release channel when own builds ship;
+  // until then NEVER present upstream Diehao releases as a LyxColab update.
+  updateMode: "unavailable" as "unavailable" | "fork-releases",
+  updateEndpoint: null as string | null,
+  // Thanks/community data fetches only when their door is explicitly opened.
+  communityFetchOnOpenOnly: true,
+} as const;
+let lyxTelemetryOptedIn: boolean = LYXCOLAB_PHONE_HOME.telemetryDefaultEnabled;
+
 function trackFeature(feature: string): void {
+  if (!lyxTelemetryOptedIn) return;
   const clean = feature.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "_").slice(0, 64);
   if (!clean) return;
   void invoke("record_telemetry_feature", { feature: clean }).catch(() => {});
@@ -694,6 +713,32 @@ type ModalMode =
   | { kind: "thanks"; loading: boolean; data: SpecialThanksInfo | null; error?: string }
   | { kind: "sponsor" }
   | { kind: "cue-auth"; providerId?: ProviderId; uuid: string }
+  | { kind: "provider-manager"; view: "list" | "gallery"; saving?: boolean; error?: string }
+  | {
+      // LyxColab Saluran (channel door) — Telegram setup face only for now.
+      // tokenDraft lives in modal memory only: never logged, never persisted
+      // in preview, cleared on save attempt/close. Real bot polling/webhook
+      // + routing into the group engine is a backend step later.
+      kind: "saluran";
+      view: "list" | "telegram-setup";
+      nameDraft: string;
+      tokenDraft: string;
+      targetKind: ImChannelTargetKind;
+      targetGroupId: string;
+      targetAccountKey: string;
+      allowedSenders: string[];
+      whitelistDraft: string;
+      ruleTemplate: SaluranRuleTemplateId;
+      rulePurpose: string;
+      ruleSenderRoles: string;
+      ruleScope: SaluranRuleScope;
+      ruleLanguage: string;
+      ruleEscalation: string;
+      ruleForbidden: string;
+      doorVariables: SaluranVariable[];
+      notice?: string;
+      error?: string;
+    }
   | {
       kind: "custom-provider";
       nameDraft: string;
@@ -1513,7 +1558,10 @@ function reconcileUnreadCounts(state: ManagerSnapshot | null): void {
 function totalUnreadCount(): number {
   reconcileUnreadCounts(snapshot);
   let sum = 0;
-  for (const v of Object.values(unreadCountsMap)) {
+  for (const [key, v] of Object.entries(unreadCountsMap)) {
+    // LyxColab: hidden/removed providers contribute no badge (keys kept for unhide).
+    const pid = key.startsWith("acc:") ? key.split(":")[1] : null;
+    if (pid && !isProviderVisibleIn(pid, "chat-list")) continue;
     sum += v;
   }
   return sum;
@@ -1959,6 +2007,8 @@ const ICON_NOTEBOOK_SM = `<svg width="13" height="13" viewBox="0 0 24 24" fill="
 
 const CUSTOM_SITE_PRESETS: Array<{ name: string; shortName: string; entryUrl: string; allowedHosts: string }> = [
   { name: "ChatGPT", shortName: "GPT", entryUrl: "https://chatgpt.com/", allowedHosts: "auth.openai.com, openai.com" },
+  { name: "Dola", shortName: "Dola", entryUrl: "https://www.dola.com/", allowedHosts: "accounts.google.com" },
+  { name: "Meta AI", shortName: "Meta", entryUrl: "https://www.meta.ai/", allowedHosts: "accounts.google.com" },
   { name: "Claude", shortName: "Claude", entryUrl: "https://claude.ai/", allowedHosts: "accounts.google.com" },
   { name: "Gemini", shortName: "Gemini", entryUrl: "https://gemini.google.com/", allowedHosts: "accounts.google.com" },
   { name: "DeepSeek", shortName: "DS", entryUrl: "https://chat.deepseek.com/", allowedHosts: "" },
@@ -2098,7 +2148,7 @@ function collectDashboardAlertItems(state: ManagerSnapshot): Array<{
   replacement: AccountRecord | null;
 }> {
   const enabledProviders = new Map(
-    state.providers.filter((p) => p.enabled).map((p) => [p.id, p])
+    visibleProviders(state, "quota").map((p) => [p.id, p])
   );
   const items: Array<{
     acc: AccountRecord;
@@ -2358,6 +2408,7 @@ function acceptSnapshot(nextSnap: ManagerSnapshot): boolean {
     return false;
   }
   snapshot = nextSnap;
+  lyxTelemetryOptedIn = nextSnap.settings?.telemetryEnabled ?? LYXCOLAB_PHONE_HOME.telemetryDefaultEnabled;
   return true;
 }
 let proLicenseStatus: ProLicenseStatusSnapshot | null = null;
@@ -4236,7 +4287,7 @@ function renderDesktopLeftRail(state: ManagerSnapshot): string {
   const unreadTotal = totalUnreadCount();
 
   const allAiPills = buildAllChatPlatformFilterPills(state);
-  const aiPills = buildChatPlatformFilterPills(state);
+  const aiPills = tuckOtherProviderPills(buildChatPlatformFilterPills(state), state);
   const effectiveAiFilter = resolveEffectiveChatFilter(aiPills);
 
   const extCtx = buildDesktopExtensionContext(state);
@@ -4253,7 +4304,7 @@ function renderDesktopLeftRail(state: ManagerSnapshot): string {
         html: item.html,
         hasAlert: Boolean(item.hasAlert),
       }))
-    : aiPills.map((p) => {
+    : (() => { let lastRailLane = ""; return aiPills.map((p) => {
     const active = desktopTab === "chats" && effectiveAiFilter === p.id;
     const prov =
       p.id !== "all" && p.id !== "group" && p.id !== "external"
@@ -4278,6 +4329,11 @@ function renderDesktopLeftRail(state: ManagerSnapshot): string {
         <span class="lg-dock-app-tile ext-api">API</span>
         ${p.hasUnread ? `<span class="lg-dock-dot unread" aria-hidden="true"></span>` : p.hasAlert ? `<span class="lg-dock-dot alert" aria-hidden="true"></span>` : ""}
       `;
+    } else if (p.id === MORE_PROVIDERS_PILL_ID) {
+      iconInner = `
+        <span class="lg-dock-app-tile ai-prov" aria-hidden="true">•••</span>
+        ${p.hasUnread ? `<span class="lg-dock-dot unread" aria-hidden="true"></span>` : p.hasAlert ? `<span class="lg-dock-dot alert" aria-hidden="true"></span>` : ""}
+      `;
     } else {
       const logoHtml = prov
         ? renderProviderLogo(prov, "lg-dock-provider-logo")
@@ -4287,15 +4343,20 @@ function renderDesktopLeftRail(state: ManagerSnapshot): string {
         ${p.hasUnread ? `<span class="lg-dock-dot unread" aria-hidden="true"></span>` : p.hasAlert ? `<span class="lg-dock-dot alert" aria-hidden="true"></span>` : ""}
       `;
     }
+    const isMorePill = p.id === MORE_PROVIDERS_PILL_ID;
+    const railLane = p.id === "all" || p.id === "group" || isMorePill ? "" : providerLaneOf(state, p.id);
+    const laneDivider = railLane && railLane !== lastRailLane
+      ? `<div class="lyx-rail-lane" aria-hidden="true">${railLane === "native" ? "Native" : railLane === "web" ? "Web" : "API"}</div>` : "";
+    if (railLane) lastRailLane = railLane;
     return {
       hasAlert: Boolean(p.hasUnread || p.hasAlert || (p.id === "all" && unreadTotal > 0)),
-      html: `
-        <button class="wx-rail-btn ${active ? "active" : ""} ${unsupported ? "is-unsupported" : ""}" data-chat-filter="${escapeHtml(p.id)}" title="${escapeHtml(tip)}" type="button" ${unsupported ? `disabled aria-disabled="true"` : ""}>
+      html: `${laneDivider}
+        <button class="wx-rail-btn ${active || (isMorePill && otherProvidersExpanded) ? "active" : ""} ${unsupported ? "is-unsupported" : ""}" ${isMorePill ? `data-toggle-other-providers="1" aria-expanded="${otherProvidersExpanded}" aria-label="${escapeHtml(p.label)}"` : `data-chat-filter="${escapeHtml(p.id)}"`} title="${escapeHtml(tip)}" type="button" ${unsupported ? `disabled aria-disabled="true"` : ""}>
           <span class="wx-rail-icon">${iconInner}</span>
         </button>
       `,
     };
-  });
+  }); })();
 
   const aiDomainIconSvg = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 3v3M20.5 4.5h-3"/></svg>`;
   const extDomainIconSvg =
@@ -4483,6 +4544,8 @@ function renderDesktopSplitSocialListCol(
 }
 
 function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
+  // Special Thanks pill hidden by owner decision 2026-12-19 (distraction; decide later). Modal code kept; flip to true to restore.
+  const showSpecialThanksPill = false;
   const isMac = state.platform === "macos";
   const kbdText = isMac ? "⌘K" : "Ctrl K";
   const syncInd = getCloudSyncIndicator(state);
@@ -4519,10 +4582,12 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
         <span class="glass-topbar-title">${tHtml("叠号")}</span>
         <div class="lg-topbar-nav-chips">
           <button class="lg-topbar-chip ${desktopTab === "contacts" ? "active" : ""}" data-desktop-tab="contacts" type="button">${tHtml("通讯录")}</button>
-          <button class="lg-topbar-chip ${desktopTab === "pools" ? "active" : ""}" data-desktop-tab="pools" type="button">${tHtml("代理池")}</button>
+          <!-- LyxColab item 4: Proxy removed from topbar; reachable via settings gear (Lanjutan) -->
           <button class="lg-topbar-chip ${desktopTab === "notes" ? "active" : ""}" data-desktop-tab="notes" type="button">${tHtml("笔记本")}</button>
+          <button class="lg-topbar-chip" data-open-provider-manager="1" type="button">Provider</button>
+          <button class="lg-topbar-chip" data-open-saluran="1" type="button">Saluran</button>
           ${extTabsHtml}
-          <button id="topbar-thanks-btn" class="lg-topbar-chip thanks-chip ${modal.kind === "thanks" ? "active" : ""}" title="${tHtml("特别感谢 · 赞赏支持名单")}" type="button">♥ ${tHtml("特别感谢")}</button>
+          ${showSpecialThanksPill ? `<button id="topbar-thanks-btn" class="lg-topbar-chip thanks-chip ${modal.kind === "thanks" ? "active" : ""}" title="${tHtml("特别感谢 · 赞赏支持名单")}" type="button">♥ ${tHtml("特别感谢")}</button>` : ""}
           ${splitModeControlHtml}
         </div>
         ${remoteCount > 0 ? `<span class="wx-stage-route-pill">💻 ${remoteCount}</span>` : ""}
@@ -4562,7 +4627,7 @@ function renderDesktopPaneToggleGroup(): string {
 
 function renderDesktopQuickMenu(state: ManagerSnapshot): string {
   if (!desktopQuickMenuOpen) return "";
-  const enabledProviders = state.providers.filter((p) => p.enabled);
+  const enabledProviders = visibleProviders(state, "add-picker");
   return `
     <div id="desktop-quick-backdrop" class="wx-plus-backdrop"></div>
     <div class="wx-plus-menu" role="menu">
@@ -4625,7 +4690,8 @@ function buildDefaultChatPlatformFilterPills(state: ManagerSnapshot): ChatFilter
   for (const prov of state.providers) {
     if (!prov.enabled) continue;
     const accs = byProvider.get(prov.id) ?? [];
-    if (prov.isCustom && accs.length === 0) continue;
+    // LyxColab: added web providers show in the Web lane even before first account.
+    if (!isProviderVisibleIn(prov.id, "rail")) continue; // sembunyi/removed: no pill anywhere
     pills.push({
       id: prov.id,
       label: localizeProviderShortName(prov),
@@ -4673,10 +4739,216 @@ function buildAllChatPlatformFilterPills(state: ManagerSnapshot): ChatFilterPill
 }
 
 function buildChatPlatformFilterPills(state: ManagerSnapshot): ChatFilterPill[] {
-  const hiddenSet = new Set(chatFilterPrefs.hidden);
-  return buildAllChatPlatformFilterPills(state).filter(
-    (p) => p.id === "all" || !hiddenSet.has(p.id)
-  );
+  // LyxColab: legacy per-surface chatFilterPrefs.hidden retired — visibility comes
+  // only from the provider store (buildDefault... already excludes sembunyi/removed).
+  // chatFilterPrefs.order (ordering only) still applies via buildAll...
+  return buildAllChatPlatformFilterPills(state);
+}
+
+// LyxColab provider visibility — SINGLE SOURCE OF TRUTH (owner principle 2026-12-19:
+// "hidden means hidden everywhere; one change reflects to all menus").
+// MAINTENANCE RULE for future dev: NEVER filter providers per-menu (no p.enabled-only
+// lists, no local hidden flags). Every surface MUST read visibility through
+// getProviderVisibility() / isProviderVisibleIn() / visibleProviders() below, and the
+// ONLY writer is setProviderVisibility() (Provider Manager + filter-config save).
+// States: tampil = front everywhere; lainnya = behind "Lainnya" in rail/chips, normal
+// elsewhere; sembunyi = manager only, nowhere else; removed = gone everywhere
+// (Hark: cannot be used in Indonesia; code dormant, account data never deleted).
+type ProviderVisibility = "show" | "more" | "hidden";
+type ProviderLane = "native" | "web" | "api";
+const REMOVED_PROVIDER_IDS = new Set(["hark"]);
+const PROVIDER_VISIBILITY_STORAGE_KEY = "lyxcolab_provider_visibility_v1";
+const DEFAULT_PROVIDER_VISIBILITY: Record<string, ProviderVisibility> = {
+  muse: "show", cue: "show",           // Native lane, main characters
+  gemini: "more", grok: "more",        // Web lane behind Lainnya
+  instinct: "hidden", dot: "hidden", xiaodou: "hidden", // hidden for now (Xiaodou pending Dola)
+};
+let providerVisibility: Record<string, ProviderVisibility> = (() => {
+  try {
+    const raw = localStorage.getItem(PROVIDER_VISIBILITY_STORAGE_KEY);
+    if (raw) return { ...DEFAULT_PROVIDER_VISIBILITY, ...(JSON.parse(raw) as Record<string, ProviderVisibility>) };
+  } catch { /* first run */ }
+  return { ...DEFAULT_PROVIDER_VISIBILITY };
+})();
+function setProviderVisibility(id: string, vis: ProviderVisibility): void {
+  providerVisibility = { ...providerVisibility, [id]: vis };
+  if (vis === "hidden" && chatPlatformFilter === id) setChatPlatformFilter("all");
+  try { localStorage.setItem(PROVIDER_VISIBILITY_STORAGE_KEY, JSON.stringify(providerVisibility)); } catch { /* ignore */ }
+}
+function providerLaneOf(state: ManagerSnapshot, id: string): ProviderLane {
+  if (id === "external") return "api";
+  if (id === "muse" || id === "cue" || id === "instinct" || id === "dot" || id === "xiaodou") return "native";
+  const prov = state.providers.find((x) => x.id === id);
+  if (prov?.isCustom) return "web";
+  return "web"; // gemini, grok and any future web-isolated provider
+}
+type ProviderVisibilityState = "tampil" | "lainnya" | "sembunyi" | "removed";
+type ProviderSurface =
+  | "rail" | "chips" | "akun" | "add-picker" | "group-picker"
+  | "quota" | "manager" | "filter-config" | "translation" | "proxy-pool"
+  | "chat-list" | "command-palette";
+function getProviderVisibility(id: string): ProviderVisibilityState {
+  if (REMOVED_PROVIDER_IDS.has(id)) return "removed";
+  const v = providerVisibility[id] ?? "show";
+  return v === "show" ? "tampil" : v === "more" ? "lainnya" : "sembunyi";
+}
+function isProviderVisibleIn(id: string, surface: ProviderSurface): boolean {
+  if (id === "all" || id === "group" || id === "external") return true;
+  const v = getProviderVisibility(id);
+  if (v === "removed") return false; // gone everywhere, manager row included
+  if (v === "sembunyi") return surface === "manager"; // hidden means hidden everywhere else
+  return true; // tampil everywhere; lainnya normal except rail/chips tuck (below)
+}
+function visibleProviders(state: ManagerSnapshot, surface: ProviderSurface): ProviderInfo[] {
+  return state.providers.filter((prov) => prov.enabled && isProviderVisibleIn(prov.id, surface));
+}
+
+// LyxColab channel (Saluran) visibility — SINGLE SOURCE OF TRUTH, same owner
+// principle as providers: hidden means hidden everywhere. A channel is a DOOR
+// (where humans reach an agent), not a provider/brain. Telegram is the only
+// visible door; QQ/WeChat hidden by default. Their code stays
+// dormant. MAINTENANCE RULE: every surface listing channels MUST read through
+// isChannelKindVisible()/visibleImChannels(); never per-menu kind filters.
+const DEFAULT_CHANNEL_VISIBILITY: Record<ImChannelKind, "tampil" | "sembunyi"> = {
+  telegram: "tampil",
+  wechat_ilink: "sembunyi",
+  qq_bot: "sembunyi",
+};
+function isChannelKindVisible(kind: ImChannelKind): boolean {
+  return DEFAULT_CHANNEL_VISIBILITY[kind] === "tampil";
+}
+function visibleImChannels(state: ManagerSnapshot): ImChannelConfig[] {
+  return (state.settings.imChannels ?? []).filter((c) => isChannelKindVisible(c.kind));
+}
+// LyxColab multi-door: MANY Telegram bots may coexist, each isolated — own
+// token, own bind target, own sender whitelist, own on/off. No shared global
+// token/state. These are official Bot API doors only; Telegram user-account
+// login (MTProto) is a different thing and is NOT built. Preview doors below
+// hold NO token (cleared on save); backend step persists each door separately
+// with secure token storage.
+// LyxColab per-door rule card (Kartu Aturan) — UNIVERSAL templates, single
+// source: template defaults live ONLY in SALURAN_RULE_TEMPLATES; each door
+// stores its own overrides, so editing one bot never changes another, and a
+// template fix reaches every door that has not overridden that field.
+// No personal/organisation names in defaults — each user fills their own.
+type SaluranRuleTemplateId = "pemilik" | "admin" | "anggota" | "kustom";
+type SaluranRuleScope = "baca" | "tugas" | "persetujuan";
+interface SaluranRuleFields {
+  purpose: string; senderRoles: string; scope: SaluranRuleScope;
+  language: string; escalation: string; forbidden: string;
+}
+const SALURAN_RULE_TEMPLATES: Record<SaluranRuleTemplateId, { label: string } & SaluranRuleFields> = {
+  pemilik: { label: "Pemilik", purpose: "Pintu pribadi pemilik untuk memberi instruksi dan menerima laporan.",
+    senderRoles: "Pengirim terdaftar adalah pemilik; instruksi pemilik adalah keputusan akhir.",
+    scope: "tugas", language: "Ikuti bahasa pengirim.",
+    escalation: "Untuk tindakan berisiko atau tidak dapat dibatalkan, jelaskan dulu dan tunggu konfirmasi pemilik.",
+    forbidden: "Jangan membagikan kredensial, token, atau data pribadi ke pihak lain." },
+  admin: { label: "Admin", purpose: "Pintu admin tim untuk koordinasi dan tugas operasional.",
+    senderRoles: "Pengirim terdaftar adalah admin; keputusan besar diteruskan ke pemilik.",
+    scope: "persetujuan", language: "Ikuti bahasa pengirim; gunakan bahasa yang sederhana.",
+    escalation: "Untuk tindakan berisiko, minta persetujuan pemilik sebelum menjalankan.",
+    forbidden: "Jangan mengubah pengaturan keamanan atau menghapus data tanpa persetujuan." },
+  anggota: { label: "Anggota", purpose: "Pintu anggota untuk bertanya dan meminta bantuan.",
+    senderRoles: "Pengirim terdaftar adalah anggota; mereka tidak dapat menyetujui tindakan berisiko.",
+    scope: "baca", language: "Ikuti bahasa pengirim; gunakan bahasa yang sederhana.",
+    escalation: "Teruskan permintaan di luar cakupan ke admin atau pemilik.",
+    forbidden: "Jangan menjalankan perubahan, pembayaran, atau penghapusan atas permintaan anggota." },
+  kustom: { label: "Kustom", purpose: "", senderRoles: "", scope: "persetujuan",
+    language: "Ikuti bahasa pengirim.", escalation: "", forbidden: "" },
+};
+const SALURAN_RULE_SCOPE_LABEL: Record<SaluranRuleScope, string> = {
+  baca: "Baca saja", tugas: "Boleh memberi tugas", persetujuan: "Perlu persetujuan",
+};
+function saluranRuleCardText(doorName: string, templateId: SaluranRuleTemplateId, f: SaluranRuleFields,
+  extraVars: Record<string, string> = {}): string {
+  const vars: Record<string, string> = {
+    nama_bot: doorName || "Bot Telegram",
+    bahasa: f.language, peran_pengirim: f.senderRoles,
+    cakupan: SALURAN_RULE_SCOPE_LABEL[f.scope],
+    template: SALURAN_RULE_TEMPLATES[templateId].label,
+    ...extraVars,
+  };
+  const unknown = new Set<string>();
+  const sub = (v: string) => saluranSubstitute(v, vars, unknown);
+  const line = (label: string, value: string) => `- ${label}: ${sub(value).trim() || "(belum diisi)"}`;
+  return [
+    `Kartu Aturan — ${doorName || "Bot Telegram"} (template ${SALURAN_RULE_TEMPLATES[templateId].label})`,
+    line("Tujuan", f.purpose),
+    line("Peran pengirim", f.senderRoles),
+    line("Cakupan", SALURAN_RULE_SCOPE_LABEL[f.scope]),
+    line("Bahasa", f.language),
+    line("Eskalasi", f.escalation),
+    line("Dilarang", f.forbidden),
+    "- Hanya pengirim di whitelist yang boleh memberi instruksi melalui pintu ini.",
+    ...(unknown.size ? [`- Variabel belum dikenal: ${[...unknown].map((n) => `{{${n}}}`).join(", ")} — tambahkan di daftar variabel.`] : []),
+  ].join("\n");
+}
+function saluranMergedVariables(doorVars: SaluranVariable[], targetLabel: string, targetKindLabel: string): Record<string, string> {
+  const out: Record<string, string> = {
+    tujuan_saluran: targetLabel, tujuan_instruksi: targetKindLabel,
+  };
+  for (const v of saluranGlobalVariables) if (v.name.trim()) out[v.name.trim()] = v.value;
+  for (const v of doorVars) if (v.name.trim()) out[v.name.trim()] = v.value; // per-door wins
+  return out;
+}
+// Rule-card variables: {{nama}} inside any rule field is substituted in the
+// preview/card. Built-ins derive from the door itself; user variables are
+// global (shared by all doors) with per-door override of the same name.
+// Unknown variables stay visible and are reported, never silently dropped.
+interface SaluranVariable { name: string; value: string }
+let saluranGlobalVariables: SaluranVariable[] = [];
+function saluranSubstitute(text: string, vars: Record<string, string>, unknown: Set<string>): string {
+  return text.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (whole, name: string) => {
+    if (name in vars) return vars[name];
+    unknown.add(name);
+    return whole;
+  });
+}
+interface PreviewSaluranDoor {
+  id: string; name: string; targetKind: ImChannelTargetKind; targetLabel: string;
+  allowedSenders: string[]; enabled: boolean;
+  ruleTemplate: SaluranRuleTemplateId; ruleCard: string;
+  variables: SaluranVariable[];
+}
+let previewSaluranDoors: PreviewSaluranDoor[] = [];
+let previewSaluranSeq = 0;
+function channelKindLabel(kind: ImChannelKind): string {
+  return kind === "telegram" ? "Telegram" : kind === "wechat_ilink" ? t("微信 iLink") : t("QQ 机器人");
+}
+function visibilityOf(_state: ManagerSnapshot, id: string): ProviderVisibility {
+  // Manager-internal alias over the same store (button state only).
+  const v = getProviderVisibility(id);
+  return v === "tampil" ? "show" : v === "lainnya" ? "more" : "hidden";
+}
+let otherProvidersExpanded = false;
+const MORE_PROVIDERS_PILL_ID = "__more_providers__";
+
+function tuckOtherProviderPills(
+  pills: ChatFilterPill[],
+  state: ManagerSnapshot
+): ChatFilterPill[] {
+  const visible = pills.filter((p) => isProviderVisibleIn(p.id, "rail"));
+  const isMore = (p: ChatFilterPill): boolean =>
+    p.id !== "all" && p.id !== "group" && p.id !== "external" && getProviderVisibility(p.id) === "lainnya";
+  const tucked = visible.filter(isMore);
+  const laneRank = (p: ChatFilterPill): number => {
+    if (p.id === "all") return 0;
+    if (p.id === "group") return 1;
+    const lane = providerLaneOf(state, p.id);
+    return lane === "native" ? 2 : lane === "web" ? 3 : 4;
+  };
+  const front = visible.filter((p) => !isMore(p)).sort((a, b) => laneRank(a) - laneRank(b));
+  if (tucked.length === 0) return front;
+  const morePill: ChatFilterPill = {
+    id: MORE_PROVIDERS_PILL_ID,
+    label: otherProvidersExpanded ? t("收起") : t("更多"),
+    count: 0,
+    hasUnread: !otherProvidersExpanded && tucked.some((p) => p.hasUnread),
+    hasAlert: !otherProvidersExpanded && tucked.some((p) => p.hasAlert),
+  };
+  if (otherProvidersExpanded) return [...front, morePill, ...tucked];
+  const activeTucked = tucked.filter((p) => p.id === chatPlatformFilter);
+  return [...front, ...activeTucked, morePill];
 }
 
 function resolveEffectiveChatFilter(pills: ChatFilterPill[]): string {
@@ -4697,12 +4969,17 @@ function renderChatPlatformFilterBar(state: ManagerSnapshot, variant: "desktop" 
   const allPills = buildAllChatPlatformFilterPills(state);
   if (allPills.length <= 2) return "";
   const rawPills = buildChatPlatformFilterPills(state);
-  const pills = variant === "mobile" ? rawPills.filter((p) => !isUnsupportedProviderId(p.id, state)) : rawPills;
+  const visiblePills = variant === "mobile" ? rawPills.filter((p) => !isUnsupportedProviderId(p.id, state)) : rawPills;
+  const pills = tuckOtherProviderPills(visiblePills, state);
   const activeId = resolveEffectiveChatFilter(pills);
+  let lastLane = "";
   return `
     <div class="wx-chat-filter-bar ${variant === "mobile" ? "is-mobile" : ""}" ${variant === "mobile" ? `data-lg-lens-axis="x"` : ""} role="tablist">
       ${pills
         .map((p) => {
+          const lane = p.id === "all" || p.id === "group" || p.id === MORE_PROVIDERS_PILL_ID ? "" : providerLaneOf(state, p.id);
+          const laneHtml = lane && lane !== lastLane ? `<span class="lyx-lane-label" aria-hidden="true">${lane === "native" ? "Native" : lane === "web" ? "Web" : "API"}</span>` : "";
+          if (lane) lastLane = lane;
           const unsupported = isUnsupportedProviderId(p.id, state);
           const active = !unsupported && p.id === activeId;
           const dotHtml =
@@ -4711,7 +4988,10 @@ function renderChatPlatformFilterBar(state: ManagerSnapshot, variant: "desktop" 
               : !active && !unsupported && p.hasAlert
                 ? `<span class="wx-filter-dot alert"></span>`
                 : "";
-          return `<button class="wx-chat-filter-pill ${active ? "active" : ""} ${unsupported ? "is-unsupported" : ""}" data-chat-filter="${escapeHtml(p.id)}" role="tab" aria-selected="${active}" type="button" ${unsupported ? `disabled aria-disabled="true" title="${tHtml("暂未支持")}"` : ""}>${escapeHtml(p.label)}${dotHtml}</button>`;
+          if (p.id === MORE_PROVIDERS_PILL_ID) {
+            return `${laneHtml}<button class="wx-chat-filter-pill ${otherProvidersExpanded ? "active" : ""}" data-toggle-other-providers="1" aria-expanded="${otherProvidersExpanded}" type="button">${escapeHtml(p.label)}${dotHtml}</button>`;
+          }
+          return `${laneHtml}<button class="wx-chat-filter-pill ${active ? "active" : ""} ${unsupported ? "is-unsupported" : ""}" data-chat-filter="${escapeHtml(p.id)}" role="tab" aria-selected="${active}" type="button" ${unsupported ? `disabled aria-disabled="true" title="${tHtml("暂未支持")}"` : ""}>${escapeHtml(p.label)}${dotHtml}</button>`;
         })
         .join("")}
       <button id="chat-filter-config-btn" class="wx-chat-filter-config-btn" type="button" title="${tHtml("自定义显示与排序")}" aria-label="${tHtml("自定义显示与排序")}">${ICON_SETTINGS}</button>
@@ -4804,7 +5084,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
   for (const acc of state.accounts) {
     if (effectiveFilter !== "all" && effectiveFilter !== acc.providerId) continue;
     const prov = providerMap.get(acc.providerId);
-    if (!prov || !prov.enabled) continue;
+    if (!prov || !prov.enabled || !isProviderVisibleIn(acc.providerId, "chat-list")) continue;
     const directChat = directChatMap.get(`${acc.providerId}:${acc.uuid}`);
     const lastDirect = directChat?.messages[directChat.messages.length - 1];
     const pageError = findAccountPageError(state, acc);
@@ -5009,7 +5289,7 @@ function renderDesktopContactsTab(
   query: string
 ): string {
   const q = query.trim().toLowerCase();
-  const enabledProviders = state.providers.filter((p) => p.enabled);
+  const enabledProviders = visibleProviders(state, "akun");
   const canReorder =
     modal.kind === "none" && state.conflicts.length === 0 && !busy;
 
@@ -7356,6 +7636,16 @@ function formatProgressSummary(evt: UpdateProgressEvent): string {
 }
 
 async function runCheckForUpdates(silent: boolean): Promise<void> {
+  if (LYXCOLAB_PHONE_HOME.updateMode === "unavailable") {
+    // Honest note route: do not call upstream, do not pretend a channel exists.
+    if (!silent) {
+      updateState.error = null;
+      updateState.outcomeStatus = null;
+      updateState.outcomeMessage = null;
+      if (modal.kind === "update") rerenderPreservingScroll();
+    }
+    return;
+  }
   if (updateState.checking || updateState.installing) return;
   updateState.checking = true;
   if (!silent) {
@@ -7386,6 +7676,7 @@ async function runCheckForUpdates(silent: boolean): Promise<void> {
 }
 
 async function maybeAutoCheckForUpdates(): Promise<void> {
+  if (!LYXCOLAB_PHONE_HOME.autoUpdateCheckEnabled) return;
   if (updateState.checking || updateState.installing) return;
   const now = Date.now();
   if (updateState.lastCheckedAt === 0) {
@@ -7715,7 +8006,9 @@ function renderUpdateModal(): string {
     ? t("发现新版本 v{0}", escapeHtml(res!.latestVersion))
     : t("检查更新");
 
-  const versionRow = res
+  const versionRow = LYXCOLAB_PHONE_HOME.updateMode === "unavailable"
+    ? `<div class="modal-desc">${tHtml("LyxColab 更新通道尚未开通，暂无可用更新。")}</div>`
+    : res
     ? `
       <div class="update-version-row">
         <span class="update-version-pill">${tHtml("当前 v{0}", escapeHtml(curVer))}</span>
@@ -7781,6 +8074,7 @@ function renderUpdateModal(): string {
 
   const canInstall = hasUpdate && Boolean(res?.downloadUrl);
   const disablePrimary =
+    LYXCOLAB_PHONE_HOME.updateMode === "unavailable" ||
     updateState.checking ||
     updateState.installing ||
     updateState.outcomeStatus === "restarting";
@@ -8620,6 +8914,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <select id="modal-language-select" class="modal-input setting-select">
           <option value="zh-CN" lang="zh-CN" ${getLanguage() === "zh-CN" ? "selected" : ""}>简体中文</option>
           <option value="en" lang="en" ${getLanguage() === "en" ? "selected" : ""}>English</option>
+          <option value="id" lang="id" ${getLanguage() === "id" ? "selected" : ""}>Bahasa Indonesia</option>
         </select>
       </label>
       <div class="appearance-section">
@@ -8672,10 +8967,9 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         ${(() => {
           if (modal.translationEngine !== "muse_side_chat") return "";
           const selectedUuids = modal.translationMuseUuids;
-          const protoProviders = new Set(["muse", "hark", "cue", "xiaodou", "dot", "gemini"]);
+          const protoProviders = new Set(["muse", "cue", "xiaodou", "dot", "gemini"]);
           const providerTagMap: Record<string, string> = {
             muse: "Muse",
-            hark: "Hark",
             cue: "Cue",
             xiaodou: t("小豆"),
             dot: "Dot",
@@ -8683,7 +8977,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           };
           const items: Array<{ id: string; tag: string; label: string }> = [];
           for (const a of state.accounts) {
-            if (!protoProviders.has(a.providerId)) continue;
+            if (!protoProviders.has(a.providerId) || !isProviderVisibleIn(a.providerId, "translation")) continue;
             items.push({
               id: a.uuid,
               tag: providerTagMap[a.providerId] ?? a.providerId,
@@ -8699,7 +8993,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             });
           }
           if (items.length === 0) {
-            return `<div class="modal-hint">${tHtml("当前尚未添加可用的 Agent 账号，请先在 AI 助手中登录 Muse / Hark / Cue / 小豆 / Dot 或配置 API 成员。")}</div>`;
+            return `<div class="modal-hint">Belum ada akun Agent yang bisa dipakai — masuk dulu ke Muse / Cue atau atur anggota API.</div>`;
           }
           return `
             <div class="setting-field">
@@ -9004,7 +9298,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <span class="setting-label">${tHtml("匿名使用统计（帮助改进常用功能与稳定性）")}</span>
           <input id="modal-telemetry-enabled-checkbox" class="setting-checkbox" type="checkbox" ${modal.telemetryEnabled ? "checked" : ""} ${saving ? "disabled" : ""} />
         </label>
-        <div class="modal-hint">${tHtml("仅上报功能计数、版本号与平台等匿名指标，不包含账号、Cookie、聊天记录、提示词或代理地址；取消勾选后立即停止统计。")}</div>
+        <div class="modal-hint">${tHtml("默认关闭，仅在你主动勾选后才上报功能计数、版本号与平台等匿名指标，不包含账号、Cookie、聊天记录、提示词或代理地址；取消勾选后立即停止统计。")}</div>
       </div>
       <div class="setting-field">
         <div class="setting-field-head">
@@ -9451,11 +9745,11 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const saving = Boolean(gModal.saving);
     const extAgents = state.externalAgents ?? [];
     const eligibleCount =
-      state.accounts.filter((a) => isAccountGroupEligible(state, a)).length + extAgents.length;
+      state.accounts.filter((a) => isAccountGroupEligible(state, a) && isProviderVisibleIn(a.providerId, "group-picker")).length + extAgents.length;
     const ineligibleCount = state.accounts.length + extAgents.length - eligibleCount;
 
-    const providerGroupsHtml = state.providers
-      .filter((p) => p.enabled)
+    const groupModeLegendHtml = `<div class="modal-hint lyx-group-modes">Mode grup: <strong>Setara</strong> (default, semua sejajar) · <strong>Master–Substitute</strong> (opsional, satu master) · <strong>Paralel</strong> · <strong>Komandan</strong></div>`;
+    const providerGroupsHtml = visibleProviders(state, "group-picker")
       .map((p) => {
         const accs = state.accounts.filter((a) => {
           if (a.providerId !== p.id) return false;
@@ -9598,6 +9892,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="modal-title">${editing ? t("编辑「{0}」", escapeHtml(gModal.group!.name)) : t("创建群聊")}</div>
           <input id="modal-group-name-input" class="modal-input" maxlength="32" placeholder="${tHtml("群聊名称（如：产品头脑风暴）")}" aria-label="${tHtml("群聊名称")}" value="${escapeHtml(gModal.nameDraft)}" ${saving ? "disabled" : ""} />
           <div class="group-picker-head-row">
+            ${groupModeLegendHtml}
             <div class="modal-desc">${tHtml("选择参与群聊的网页账号或 API / CLI 成员")}</div>
             <button id="open-external-agents-from-group-btn" class="mini-btn primary-text" type="button" ${saving ? "disabled" : ""}>${tHtml("+ 管理 API/CLI")}</button>
           </div>
@@ -10673,7 +10968,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const subFetching = Boolean(ppModal.subFetching);
     const busyPool = saving || testing || subFetching;
     const editing = Boolean(ppModal.poolId);
-    const poolAccounts = state.accounts;
+    const poolAccounts = state.accounts.filter((a) => isProviderVisibleIn(a.providerId, "proxy-pool"));
     const providerMap = new Map(state.providers.map((p) => [p.id, localizeProviderShortName(p)]));
     const isDesktop = !isMobilePlatform(platform);
     const activeTab = ppModal.sourceTab;
@@ -10980,6 +11275,244 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       </div>
     `;
   }
+
+  if (modal.kind === "provider-manager") {
+    const pm = modal;
+    const visBtn = (id: string, vis: ProviderVisibility, label: string) =>
+      `<button class="mini-btn ${visibilityOf(state, id) === vis ? "primary-text" : ""}" data-provider-vis="${escapeHtml(id)}:${vis}" type="button" ${pm.saving ? "disabled" : ""}>${label}</button>`;
+    const rowHtml = (id: string, name: string, lane: ProviderLane, sub: string, removable: boolean) => `
+      <div class="ext-agent-item lyx-provider-row">
+        <div class="ext-agent-main">
+          <div class="ext-agent-title"><span>${escapeHtml(name)}</span>
+            <span class="group-provider-tag lyx-lane-tag">${lane === "native" ? "Native" : lane === "web" ? "Web" : "API"}</span>
+            <span class="lyx-vis-state">${visibilityOf(state, id) === "show" ? "Tampil" : visibilityOf(state, id) === "more" ? "Di Lainnya" : "Sembunyi"}</span>
+          </div>
+          <div class="ext-agent-sub">${escapeHtml(sub)}</div>
+        </div>
+        <div class="lyx-vis-btns">${visBtn(id, "show", "Tampil")}${visBtn(id, "more", "Lainnya")}${visBtn(id, "hidden", "Sembunyi")}${removable ? `<button class="mini-btn danger" data-delete-custom-provider="${escapeHtml(id)}" type="button">Hapus</button>` : ""}</div>
+      </div>`;
+    const accountCountOf = (id: string) => state.accounts.filter((a) => a.providerId === id).length;
+    const removedWithAccounts = state.providers.filter(
+      (p) => getProviderVisibility(p.id) === "removed" && accountCountOf(p.id) > 0
+    );
+    const builtinRows = state.providers
+      .filter((p) => p.enabled && !p.isCustom && getProviderVisibility(p.id) !== "removed")
+      .sort((a, b) => {
+        const rank = (id: string) => (visibilityOf(state, id) === "show" ? 0 : visibilityOf(state, id) === "more" ? 1 : 2);
+        return rank(a.id) - rank(b.id);
+      })
+      .map((p) => rowHtml(p.id, localizeProviderShortName(p), providerLaneOf(state, p.id),
+        (p.id === "xiaodou" ? "Sembunyi — menunggu pengganti Dola" : p.id === "muse" || p.id === "cue" ? "Platform native · kuota + colab grup" : "Web terisolasi · tumpuk akun")
+        + (accountCountOf(p.id) > 0
+            ? ` · ${accountCountOf(p.id)} akun tersimpan${getProviderVisibility(p.id) === "sembunyi" ? " (tidak tampil di menu mana pun; data aman, tampilkan lagi untuk akses)" : ""}`
+            : ""), false))
+      .join("");
+    const customRows = (state.customProviders ?? [])
+      .map((cp) => rowHtml(cp.id, cp.name, "web", cp.entryUrl, true)).join("");
+    const galleryHtml = `
+      <div class="lyx-gallery-grid">
+        ${CUSTOM_SITE_PRESETS.map((preset, idx) => `
+          <button class="lyx-gallery-card" data-gallery-preset="${idx}" type="button" ${pm.saving ? "disabled" : ""}>
+            <span class="lyx-gallery-name">${escapeHtml(preset.name)}</span>
+            <span class="lyx-gallery-sub">Web · ${escapeHtml(preset.entryUrl.replace("https://", ""))}</span>
+            <span class="lyx-gallery-add">+ Tambah</span>
+          </button>`).join("")}
+        <button class="lyx-gallery-card" data-gallery-custom="1" type="button">
+          <span class="lyx-gallery-name">Situs lain</span>
+          <span class="lyx-gallery-sub">Web · URL HTTPS apa pun</span>
+          <span class="lyx-gallery-add">+ Tambah</span>
+        </button>
+      </div>`;
+    return `
+      <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+        <div class="modal-card group-knowledge-modal-card">
+          <div class="modal-title">${pm.view === "gallery" ? "+ Tambah Provider" : "Kelola Provider"}</div>
+          <div class="modal-desc">LyxColab — setiap AI bisa berkomunikasi dan bekerja sama. Native = kuota + colab grup; Web = akun terisolasi; API = anggota OpenAI-compatible.</div>
+          ${pm.view === "gallery" ? galleryHtml : `${removedWithAccounts.length > 0 ? `<div class="update-error-box" role="alert">Provider yang dihapus masih punya akun tersimpan: ${removedWithAccounts.map((p) => `${escapeHtml(localizeProviderShortName(p))} (${accountCountOf(p.id)} akun)`).join(", ")}. Data tidak dihapus; hubungi pengembang untuk memulihkan akses.</div>` : ""}<div class="ext-agent-list lyx-provider-list">${builtinRows}${customRows}</div>
+          <div class="skill-editor-actions"><button class="btn primary" data-provider-manager-gallery="1" type="button">+ Tambah provider</button></div>`}
+          ${pm.error ? `<div class="update-error-box" role="alert">${escapeHtml(pm.error)}</div>` : ""}
+          <div class="modal-hint">LyxColab · berdasarkan Diehao (叠号), Apache-2.0</div>
+          <div class="modal-footer">
+            ${pm.view === "gallery" ? `<button class="btn" data-provider-manager-list="1" type="button">Kembali</button>` : ""}
+            <button id="modal-cancel-btn" class="btn primary" type="button">Selesai</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  if (modal.kind === "saluran") {
+    const sm = modal;
+    const channels = visibleImChannels(state);
+    const directOptions: { val: string; label: string }[] = [];
+    for (const acc of state.accounts) {
+      const prov = state.providers.find((x) => x.id === acc.providerId);
+      directOptions.push({ val: `${acc.providerId}::${acc.uuid}`,
+        label: `${prov ? localizeProviderShortName(prov) : acc.providerId} · ${localizeAccountAlias(acc.alias)}` });
+    }
+    for (const ext of state.externalAgents) {
+      directOptions.push({ val: `${ext.kind === "openai_api" ? "api" : "cli"}::${ext.id}`,
+        label: `${ext.kind === "openai_api" ? "API" : "CLI"} · ${ext.name}` });
+    }
+    const boundGroup = state.groupChats.find((g) => g.id === sm.targetGroupId) ?? state.groupChats[0];
+    const modeLabel = !boundGroup ? null
+      : boundGroup.workflowMode === "commander" ? "Komandan"
+      : boundGroup.workflowMode === "review" ? "Tinjauan"
+      : boundGroup.workflowMode === "a2a_relay" ? "A2A Relay" : "Paralel";
+    const doorRows = [
+      ...channels.map((ch) => `
+          <div class="im-channel-item"><div class="im-channel-item-head">
+            <div class="im-channel-item-meta"><strong>${escapeHtml(ch.name)}</strong>
+            <span class="shortcut-status-pill">${escapeHtml(channelKindLabel(ch.kind))}</span>
+            <span class="shortcut-status-pill">${ch.enabled ? "Aktif" : "Nonaktif"}</span></div>
+          </div></div>`),
+      ...previewSaluranDoors.map((d) => `
+          <div class="im-channel-item"><div class="im-channel-item-head">
+            <div class="im-channel-item-meta"><strong>${escapeHtml(d.name)}</strong>
+            <span class="shortcut-status-pill">Telegram</span>
+            <span class="shortcut-status-pill">${d.enabled ? "Aktif" : "Nonaktif"}</span>
+            <span class="shortcut-status-pill">pratinjau</span>
+            <span class="shortcut-status-pill">Aturan: ${escapeHtml(SALURAN_RULE_TEMPLATES[d.ruleTemplate].label)}</span></div>
+            <div class="bridge-actions-row">
+              <button class="btn mini-test-btn" data-saluran-door-toggle="${escapeHtml(d.id)}" type="button">${d.enabled ? "Nonaktifkan" : "Aktifkan"}</button>
+              <button class="btn mini-test-btn danger" data-saluran-door-delete="${escapeHtml(d.id)}" type="button">Hapus</button>
+            </div>
+          </div>
+          <div class="im-channel-item-meta"><span>Tujuan: ${d.targetKind === "group" ? "Grup" : "Akun"} · ${escapeHtml(d.targetLabel)}</span><span>·</span><span>Whitelist: ${d.allowedSenders.length ? escapeHtml(d.allowedSenders.join(", ")) : "—"}</span></div>
+          </div>`),
+    ].join("");
+    const listHtml = (channels.length || previewSaluranDoors.length)
+      ? `<div class="modal-hint">Setiap pintu Telegram terisolasi: token, tujuan, whitelist, dan aktif/nonaktif sendiri-sendiri. Tambah lagi untuk bot lain.</div>
+         <div class="im-channel-list">${doorRows}</div>
+         ${sm.notice ? `<div class="modal-hint ok-hint">${escapeHtml(sm.notice)}</div>` : ""}
+         <div class="skill-editor-actions"><button class="btn primary" data-saluran-add-telegram="1" type="button">+ Tambah Saluran Telegram</button></div>`
+      : `<div class="modal-hint">Belum ada saluran. Tambah Telegram untuk memberi instruksi ke grup/akun dari Telegram.</div>
+         <div class="skill-editor-actions"><button class="btn primary" data-saluran-add-telegram="1" type="button">+ Tambah Saluran Telegram</button></div>`;
+    const setupHtml = `
+      <div class="im-channel-editor">
+        <div class="modal-hint">Ini pintu <strong>bot resmi Telegram (Bot API)</strong> — bukan login akun Telegram pribadi (MTProto), yang tidak dibangun. Satu pintu = satu bot; buat bot terpisah untuk setiap pintu.</div>
+        <div class="modal-hint">Langkah: 1) Buka <strong>@BotFather</strong> di Telegram, kirim <code>/newbot</code>, ikuti petunjuknya. 2) Salin token bot yang diberikan. 3) Tempel token di bawah, pilih grup/akun tujuan, lalu tambahkan Telegram user ID pengirim yang diizinkan.</div>
+        <div class="bridge-grid">
+          <div>
+            <label class="bridge-sub-label" for="saluran-name-input">Nama saluran</label>
+            <input id="saluran-name-input" class="modal-input" type="text" value="${escapeHtml(sm.nameDraft)}" placeholder="mis. Bot Tim" />
+          </div>
+          <div>
+            <label class="bridge-sub-label" for="saluran-token-input">Token bot Telegram</label>
+            <input id="saluran-token-input" class="modal-input" type="password" autocomplete="off" value="${escapeHtml(sm.tokenDraft)}" placeholder="Tempel token dari BotFather" />
+          </div>
+        </div>
+        <div class="modal-hint">Token hanya di memori layar ini pada pratinjau — tidak dicatat, tidak disimpan. Penyimpanan aman + bot aktif adalah langkah backend berikutnya.</div>
+        <div class="bridge-grid">
+          <div>
+            <label class="bridge-sub-label" for="saluran-target-kind-select">Tujuan instruksi</label>
+            <select id="saluran-target-kind-select" class="modal-input">
+              <option value="group" ${sm.targetKind === "group" ? "selected" : ""}>Grup Colab</option>
+              <option value="direct" ${sm.targetKind === "direct" ? "selected" : ""}>Akun tunggal</option>
+            </select>
+          </div>
+          <div>
+            <label class="bridge-sub-label" for="saluran-target-select">${sm.targetKind === "group" ? "Grup tujuan" : "Akun tujuan"}</label>
+            ${sm.targetKind === "group"
+              ? `<select id="saluran-target-select" class="modal-input">${state.groupChats.length
+                  ? state.groupChats.map((g) => `<option value="${escapeHtml(g.id)}" ${boundGroup?.id === g.id ? "selected" : ""}>${escapeHtml(g.name)}</option>`).join("")
+                  : `<option value="">Belum ada grup Colab — buat grup dulu</option>`}</select>`
+              : `<select id="saluran-target-select" class="modal-input">${directOptions.length
+                  ? directOptions.map((d) => `<option value="${escapeHtml(d.val)}" ${sm.targetAccountKey === d.val ? "selected" : ""}>${escapeHtml(d.label)}</option>`).join("")
+                  : `<option value="">Belum ada akun — tambah akun dulu</option>`}</select>`}
+          </div>
+        </div>
+        <div class="modal-hint">${sm.targetKind === "group"
+          ? boundGroup
+            ? `Mode grup terikat: <strong>${escapeHtml(modeLabel ?? "Paralel")}</strong>. Arah LyxColab: Setara adalah default, Master–Substitute adalah opsi per grup — mode grup tidak mengubah hierarki organisasi.`
+            : `Mode grup: <strong>Setara</strong> (default) · <strong>Master–Substitute</strong> (opsional per grup). Mode grup tidak mengubah hierarki organisasi.`
+          : `Instruksi dari Telegram masuk ke akun tunggal ini. Hierarki organisasi tetap berlaku di atas mode apa pun.`}</div>
+        <div>
+          <label class="bridge-sub-label" for="saluran-whitelist-input">Pengirim diizinkan (Telegram user ID)</label>
+          <div class="sync-inline-row">
+            <input id="saluran-whitelist-input" class="modal-input" type="text" inputmode="numeric" value="${escapeHtml(sm.whitelistDraft)}" placeholder="mis. 123456789" />
+            <button class="btn mini-test-btn" data-saluran-whitelist-add="1" type="button">+ Tambah</button>
+          </div>
+          ${sm.allowedSenders.length
+            ? `<div class="im-channel-list">${sm.allowedSenders.map((id) => `
+                <div class="im-channel-item"><div class="im-channel-item-head">
+                  <div class="im-channel-item-meta"><strong>${escapeHtml(id)}</strong></div>
+                  <button class="btn mini-test-btn danger" data-saluran-whitelist-remove="${escapeHtml(id)}" type="button">Hapus</button>
+                </div></div>`).join("")}</div>`
+            : `<div class="modal-hint">Belum ada pengirim diizinkan. Tanpa daftar ini, siapa pun yang menemukan bot bisa memberi instruksi — tambahkan minimal ID kamu.</div>`}
+        </div>
+        <div>
+          <label class="bridge-sub-label" for="saluran-rule-template-select">Kartu Aturan bot ini</label>
+          <div class="modal-hint">Aturan berlaku hanya untuk pintu ini. Pilih template universal, lalu sesuaikan — nama dan peran diisi sendiri oleh pengguna.</div>
+          <select id="saluran-rule-template-select" class="modal-input">
+            ${(Object.keys(SALURAN_RULE_TEMPLATES) as SaluranRuleTemplateId[]).map((id) =>
+              `<option value="${id}" ${sm.ruleTemplate === id ? "selected" : ""}>${escapeHtml(SALURAN_RULE_TEMPLATES[id].label)}</option>`).join("")}
+          </select>
+          <label class="bridge-sub-label" for="saluran-rule-purpose-input">Tujuan bot</label>
+          <input id="saluran-rule-purpose-input" class="modal-input" type="text" value="${escapeHtml(sm.rulePurpose)}" placeholder="mis. Koordinasi tim proyek" />
+          <label class="bridge-sub-label" for="saluran-rule-roles-input">Peran pengirim</label>
+          <input id="saluran-rule-roles-input" class="modal-input" type="text" value="${escapeHtml(sm.ruleSenderRoles)}" placeholder="mis. Pengirim terdaftar adalah admin tim" />
+          <div class="bridge-grid">
+            <div>
+              <label class="bridge-sub-label" for="saluran-rule-scope-select">Cakupan izin</label>
+              <select id="saluran-rule-scope-select" class="modal-input">
+                ${(Object.keys(SALURAN_RULE_SCOPE_LABEL) as SaluranRuleScope[]).map((id) =>
+                  `<option value="${id}" ${sm.ruleScope === id ? "selected" : ""}>${escapeHtml(SALURAN_RULE_SCOPE_LABEL[id])}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="bridge-sub-label" for="saluran-rule-language-input">Bahasa balasan</label>
+              <input id="saluran-rule-language-input" class="modal-input" type="text" value="${escapeHtml(sm.ruleLanguage)}" placeholder="mis. Bahasa Indonesia sederhana" />
+            </div>
+          </div>
+          <label class="bridge-sub-label" for="saluran-rule-escalation-input">Eskalasi / persetujuan</label>
+          <input id="saluran-rule-escalation-input" class="modal-input" type="text" value="${escapeHtml(sm.ruleEscalation)}" placeholder="mis. Minta persetujuan pemilik untuk tindakan berisiko" />
+          <label class="bridge-sub-label" for="saluran-rule-forbidden-input">Dilarang</label>
+          <input id="saluran-rule-forbidden-input" class="modal-input" type="text" value="${escapeHtml(sm.ruleForbidden)}" placeholder="mis. Jangan membagikan kredensial" />
+          <label class="bridge-sub-label">Variabel kartu aturan</label>
+          <div class="modal-hint">Pakai <code>{{nama_variabel}}</code> di kolom aturan mana pun. Bawaan: <code>{{nama_bot}}</code> <code>{{tujuan_saluran}}</code> <code>{{tujuan_instruksi}}</code> <code>{{bahasa}}</code> <code>{{peran_pengirim}}</code> <code>{{cakupan}}</code>. Variabel pintu ini menimpa variabel global bernama sama.</div>
+          <div class="modal-hint"><strong>Variabel global</strong> (semua pintu)</div>
+          ${saluranGlobalVariables.map((v, i) => `
+          <div class="sync-inline-row">
+            <input class="modal-input" type="text" data-saluran-gvar-name="${i}" value="${escapeHtml(v.name)}" placeholder="nama_variabel" />
+            <input class="modal-input" type="text" data-saluran-gvar-value="${i}" value="${escapeHtml(v.value)}" placeholder="nilai" />
+            <button class="btn mini-test-btn danger" data-saluran-gvar-delete="${i}" type="button">Hapus</button>
+          </div>`).join("")}
+          <button class="btn mini-test-btn" data-saluran-gvar-add="1" type="button">+ Variabel global</button>
+          <div class="modal-hint"><strong>Variabel pintu ini</strong></div>
+          ${sm.doorVariables.map((v, i) => `
+          <div class="sync-inline-row">
+            <input class="modal-input" type="text" data-saluran-dvar-name="${i}" value="${escapeHtml(v.name)}" placeholder="nama_variabel" />
+            <input class="modal-input" type="text" data-saluran-dvar-value="${i}" value="${escapeHtml(v.value)}" placeholder="nilai" />
+            <button class="btn mini-test-btn danger" data-saluran-dvar-delete="${i}" type="button">Hapus</button>
+          </div>`).join("")}
+          <button class="btn mini-test-btn" data-saluran-dvar-add="1" type="button">+ Variabel pintu ini</button>
+          <label class="bridge-sub-label">Pratinjau Kartu Aturan</label>
+          <pre id="saluran-rule-preview" class="modal-hint" style="white-space:pre-wrap;text-align:left">${escapeHtml(saluranRuleCardText(sm.nameDraft.trim(), sm.ruleTemplate, {
+            purpose: sm.rulePurpose, senderRoles: sm.ruleSenderRoles, scope: sm.ruleScope,
+            language: sm.ruleLanguage, escalation: sm.ruleEscalation, forbidden: sm.ruleForbidden },
+            saluranMergedVariables(sm.doorVariables,
+              sm.targetKind === "group" ? (boundGroup?.name ?? "Grup belum dipilih") : (sm.targetAccountKey || "Akun belum dipilih"),
+              sm.targetKind === "group" ? "Grup Colab" : "Akun tunggal")))}</pre>
+        </div>
+        ${sm.notice ? `<div class="modal-hint ok-hint">${escapeHtml(sm.notice)}</div>` : ""}
+        ${sm.error ? `<div class="update-error-box" role="alert">${escapeHtml(sm.error)}</div>` : ""}
+        <div class="bridge-actions-row">
+          <button class="btn" data-saluran-back="1" type="button">Kembali</button>
+          <button class="btn primary" data-saluran-save="1" type="button">Simpan saluran</button>
+        </div>
+      </div>`;
+    return `
+      <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+        <div class="modal-card group-knowledge-modal-card">
+          <div class="modal-title">${sm.view === "telegram-setup" ? "Tambah Saluran Telegram" : "Saluran"}</div>
+          <div class="modal-desc">Saluran adalah pintu: manusia memberi instruksi dari Telegram ke grup/akun LyxColab, balasan kembali ke Telegram. Provider adalah otaknya; saluran bukan provider.</div>
+          ${sm.view === "telegram-setup" ? setupHtml : listHtml}
+          <div class="modal-footer">
+            <button id="modal-cancel-btn" class="btn primary" type="button">Selesai</button>
+          </div>
+        </div>
+      </div>`;
+  }
   if (modal.kind === "custom-provider") {
     const cpModal = modal;
     const saving = Boolean(cpModal.saving);
@@ -11265,7 +11798,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
   }
   if (modal.kind === "dashboard") {
     const dModal = modal;
-    const enabledProvs = state.providers.filter((p) => p.enabled);
+    const enabledProvs = visibleProviders(state, "quota");
     const enabledSet = new Set(enabledProvs.map((p) => p.id));
     const provMap = new Map(enabledProvs.map((p) => [p.id, p]));
     const allAccs = state.accounts.filter((a) => enabledSet.has(a.providerId));
@@ -11490,6 +12023,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const q = modal.query.trim().toLowerCase();
     const items: Array<{ label: string; tag: string; action: string; payload?: string }> = [];
     for (const acc of state.accounts) {
+      if (!isProviderVisibleIn(acc.providerId, "command-palette")) continue;
       const prov = state.providers.find((p) => p.id === acc.providerId);
       const label = `${acc.alias || acc.uuid} (${prov?.shortName || acc.providerId})`;
       if (!q || label.toLowerCase().includes(q)) {
@@ -12050,7 +12584,7 @@ function renderConflictsHtml(state: ManagerSnapshot): string {
 
 function renderMobileQuickMenu(state: ManagerSnapshot): string {
   if (!mobileQuickMenuOpen) return "";
-  const enabledProviders = state.providers.filter((p) => p.enabled);
+  const enabledProviders = visibleProviders(state, "add-picker");
   return `
     <div id="mobile-quick-backdrop" class="mobile-quick-backdrop"></div>
     <div class="mobile-quick-menu" role="menu">
@@ -12162,7 +12696,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
   for (const acc of state.accounts) {
     if (effectiveFilter !== "all" && effectiveFilter !== acc.providerId) continue;
     const prov = providerMap.get(acc.providerId);
-    if (!prov || !prov.enabled) continue;
+    if (!prov || !prov.enabled || !isProviderVisibleIn(acc.providerId, "chat-list")) continue;
     if (
       q &&
       !acc.alias.toLowerCase().includes(q) &&
@@ -12402,7 +12936,7 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
   const conflictsHtml = renderConflictsHtml(state);
   const query = mobileContactQuery.trim().toLowerCase();
   const forceExpand = query.length > 0;
-  const enabledProviders = state.providers.filter((p) => p.enabled);
+  const enabledProviders = visibleProviders(state, "akun");
 
   const filteredGroups = query
     ? state.groupChats.filter((g) => g.name.toLowerCase().includes(query))
@@ -12668,7 +13202,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
           `;
         })()}
 
-        <div class="me-section-title">${tHtml("账号与协作")}</div>
+        <div class="me-section-title">${tHtml("日常")}</div>
         <div class="me-section">
           <button id="open-dashboard-btn" class="me-cell" type="button">
             <span class="me-cell-icon">${ICON_DASHBOARD}</span>
@@ -12677,6 +13211,14 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
               <span class="me-cell-sub">${tHtml("剩余额度、Cookie 有效期总览与一键切换")}</span>
             </span>
             ${collectDashboardAlertItems(state).length > 0 ? `<span class="me-update-badge">${tHtml("{0} 提醒", collectDashboardAlertItems(state).length)}</span>` : ""}
+            <span class="me-cell-arrow">›</span>
+          </button>
+          <button class="me-cell" data-open-provider-manager="1" type="button">
+            <span class="me-cell-icon">${ICON_GROUP}</span>
+            <span class="me-cell-main">
+              <span class="me-cell-label">Kelola Provider</span>
+              <span class="me-cell-sub">LyxColab · Native / Web / API · tampil, lainnya, sembunyi</span>
+            </span>
             <span class="me-cell-arrow">›</span>
           </button>
           <button id="open-custom-provider-btn" class="me-cell" type="button">
@@ -12697,6 +13239,27 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
             <span class="me-cell-val">${(state.notes ?? []).length}</span>
             <span class="me-cell-arrow">›</span>
           </button>
+        </div>
+
+        <div class="me-section-title">${tHtml("协作")}</div>
+        <div class="me-section">
+          <button id="create-group-btn" class="me-cell" type="button">
+            <span class="me-cell-icon">${ICON_GROUP}</span>
+            <span class="me-cell-main">
+              <span class="me-cell-label">${tHtml("发起多账号群聊")}</span>
+              <span class="me-cell-sub">${tHtml("多模型并行 / 评审 / A2A 接力")}</span>
+            </span>
+            <span class="me-cell-arrow">›</span>
+          </button>
+          <button id="manage-external-agents-btn" class="me-cell" type="button">
+            <span class="me-cell-icon">${ICON_USER_PLUS}</span>
+            <span class="me-cell-main">
+              <span class="me-cell-label">${tHtml("API / CLI 外部成员")}</span>
+              <span class="me-cell-sub">${tHtml("OpenAI 兼容接口成员管理")}</span>
+            </span>
+            <span class="me-cell-val">${extCount}</span>
+            <span class="me-cell-arrow">›</span>
+          </button>
           <button id="open-prompt-templates-btn" class="me-cell" type="button">
             <span class="me-cell-icon">${ICON_TEMPLATE}</span>
             <span class="me-cell-main">
@@ -12706,6 +13269,19 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
             <span class="me-cell-val">${(state.promptTemplates ?? []).length}</span>
             <span class="me-cell-arrow">›</span>
           </button>
+          <button class="me-cell" data-open-saluran="1" type="button">
+            <span class="me-cell-icon">${ICON_COMMUNITY}</span>
+            <span class="me-cell-main">
+              <span class="me-cell-label">Saluran</span>
+              <span class="me-cell-sub">Telegram · pintu memberi instruksi ke grup / akun</span>
+            </span>
+            <span class="me-cell-val">${visibleImChannels(state).length}</span>
+            <span class="me-cell-arrow">›</span>
+          </button>
+        </div>
+
+        <div class="me-section-title">${tHtml("同步与备份")}</div>
+        <div class="me-section">
           <button id="sync-btn" class="me-cell" type="button">
             <span class="me-cell-icon">${ICON_SYNC}</span>
             <span class="me-cell-main">
@@ -12725,36 +13301,10 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
             })()}
             <span class="me-cell-arrow">›</span>
           </button>
-          <button id="open-brain-mobile-btn" class="me-cell" type="button">
-            <span class="me-cell-icon">${ICON_BRAIN}</span>
-            <span class="me-cell-main">
-              <span class="me-cell-label">${tHtml("本机内置大脑")}</span>
-              <span class="me-cell-sub">${(() => {
-                const summary = getConfiguredLocalBrainSummary(state);
-                return summary
-                  ? escapeHtml(summary)
-                  : tHtml("仅当前手机生效，不覆盖电脑端大脑");
-              })()}</span>
-            </span>
-            <span class="me-cell-arrow">›</span>
-          </button>
-          <button id="manage-external-agents-btn" class="me-cell" type="button">
-            <span class="me-cell-icon">${ICON_USER_PLUS}</span>
-            <span class="me-cell-main">
-              <span class="me-cell-label">${tHtml("API / CLI 外部成员")}</span>
-              <span class="me-cell-sub">${tHtml("OpenAI 兼容接口成员管理")}</span>
-            </span>
-            <span class="me-cell-val">${extCount}</span>
-            <span class="me-cell-arrow">›</span>
-          </button>
-          <button id="create-group-btn" class="me-cell" type="button">
-            <span class="me-cell-icon">${ICON_GROUP}</span>
-            <span class="me-cell-main">
-              <span class="me-cell-label">${tHtml("发起多账号群聊")}</span>
-              <span class="me-cell-sub">${tHtml("多模型并行 / 评审 / A2A 接力")}</span>
-            </span>
-            <span class="me-cell-arrow">›</span>
-          </button>
+        </div>
+
+        <div class="me-section-title">${tHtml("高级")}</div>
+        <div class="me-section">
           ${
             supportsPool
               ? `
@@ -12770,10 +13320,19 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
               `
               : ""
           }
-        </div>
-
-        <div class="me-section-title">${tHtml("偏好与系统")}</div>
-        <div class="me-section">
+          <button id="open-brain-mobile-btn" class="me-cell" type="button">
+            <span class="me-cell-icon">${ICON_BRAIN}</span>
+            <span class="me-cell-main">
+              <span class="me-cell-label">${tHtml("本机内置大脑")}</span>
+              <span class="me-cell-sub">${(() => {
+                const summary = getConfiguredLocalBrainSummary(state);
+                return summary
+                  ? escapeHtml(summary)
+                  : tHtml("仅当前手机生效，不覆盖电脑端大脑");
+              })()}</span>
+            </span>
+            <span class="me-cell-arrow">›</span>
+          </button>
           <button id="settings-btn" class="me-cell" type="button">
             <span class="me-cell-icon">${ICON_SETTINGS}</span>
             <span class="me-cell-main">
@@ -15610,12 +16169,12 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     })
     .join("");
 
-  const desktopGroupImChannels = (state.settings.imChannels ?? []).filter(
+  const desktopGroupImChannels = visibleImChannels(state).filter(
     (c) => c.enabled && c.targetKind === "group" && c.targetGroupId === activeGroup.id
   );
   const desktopImBadgesHtml = desktopGroupImChannels
     .map((ch) => {
-      const lbl = ch.kind === "wechat_ilink" ? t("微信 · 已接入") : t("QQ · 已接入");
+      const lbl = ch.kind === "telegram" ? "Telegram · terhubung" : ch.kind === "wechat_ilink" ? t("微信 · 已接入") : t("QQ · 已接入");
       return `<button class="im-group-badge-btn" data-open-im-settings="1" type="button" title="${escapeHtml(ch.name)}">${escapeHtml(lbl)}</button>`;
     })
     .join("");
@@ -17345,6 +17904,236 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
+  document.querySelectorAll<HTMLElement>("[data-toggle-other-providers]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      otherProvidersExpanded = !otherProvidersExpanded;
+      rerenderPreservingScroll();
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-open-provider-manager]").forEach((btn) => {
+    btn.addEventListener("click", () => { modal = { kind: "provider-manager", view: "list" }; render(); });
+  });
+  document.querySelectorAll<HTMLElement>("[data-open-saluran]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tpl = SALURAN_RULE_TEMPLATES.pemilik;
+      modal = { kind: "saluran", view: "list", nameDraft: "", tokenDraft: "",
+        targetKind: "group", targetGroupId: snapshot?.groupChats[0]?.id ?? "",
+        targetAccountKey: "", allowedSenders: [], whitelistDraft: "",
+        ruleTemplate: "pemilik", rulePurpose: tpl.purpose, ruleSenderRoles: tpl.senderRoles,
+        ruleScope: tpl.scope, ruleLanguage: tpl.language,
+        ruleEscalation: tpl.escalation, ruleForbidden: tpl.forbidden, doorVariables: [] };
+      render();
+    });
+  });
+  document.querySelector("[data-saluran-add-telegram]")?.addEventListener("click", () => {
+    if (modal.kind === "saluran") {
+      // Fresh isolated door draft every time — nothing shared with other doors.
+      modal.view = "telegram-setup"; modal.nameDraft = ""; modal.tokenDraft = "";
+      modal.allowedSenders = []; modal.whitelistDraft = ""; modal.notice = undefined; modal.error = undefined;
+      const tpl = SALURAN_RULE_TEMPLATES.pemilik;
+      modal.ruleTemplate = "pemilik"; modal.rulePurpose = tpl.purpose;
+      modal.ruleSenderRoles = tpl.senderRoles; modal.ruleScope = tpl.scope;
+      modal.ruleLanguage = tpl.language; modal.ruleEscalation = tpl.escalation;
+      modal.ruleForbidden = tpl.forbidden; modal.doorVariables = [];
+      render();
+    }
+  });
+  document.querySelectorAll<HTMLElement>("[data-saluran-door-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const d = previewSaluranDoors.find((x) => x.id === btn.dataset.saluranDoorToggle);
+      if (d) { d.enabled = !d.enabled; render(); }
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-saluran-door-delete]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      previewSaluranDoors = previewSaluranDoors.filter((x) => x.id !== btn.dataset.saluranDoorDelete);
+      render();
+    });
+  });
+  document.querySelector("[data-saluran-back]")?.addEventListener("click", () => {
+    if (modal.kind === "saluran") { modal.view = "list"; modal.tokenDraft = ""; render(); }
+  });
+  // Saluran draft fields: memory only, token never logged/persisted in preview.
+  const saluranSyncDraft = () => {
+    if (modal.kind !== "saluran") return;
+    modal.nameDraft = document.querySelector<HTMLInputElement>("#saluran-name-input")?.value ?? modal.nameDraft;
+    modal.tokenDraft = document.querySelector<HTMLInputElement>("#saluran-token-input")?.value ?? "";
+    modal.whitelistDraft = document.querySelector<HTMLInputElement>("#saluran-whitelist-input")?.value ?? modal.whitelistDraft;
+    const tk = document.querySelector<HTMLSelectElement>("#saluran-target-kind-select")?.value;
+    if (tk === "group" || tk === "direct") modal.targetKind = tk;
+    const tv = document.querySelector<HTMLSelectElement>("#saluran-target-select")?.value ?? "";
+    if (modal.targetKind === "group") modal.targetGroupId = tv; else modal.targetAccountKey = tv;
+    const rt = document.querySelector<HTMLSelectElement>("#saluran-rule-template-select")?.value;
+    if (rt === "pemilik" || rt === "admin" || rt === "anggota" || rt === "kustom") modal.ruleTemplate = rt;
+    modal.rulePurpose = document.querySelector<HTMLInputElement>("#saluran-rule-purpose-input")?.value ?? modal.rulePurpose;
+    modal.ruleSenderRoles = document.querySelector<HTMLInputElement>("#saluran-rule-roles-input")?.value ?? modal.ruleSenderRoles;
+    const rs = document.querySelector<HTMLSelectElement>("#saluran-rule-scope-select")?.value;
+    if (rs === "baca" || rs === "tugas" || rs === "persetujuan") modal.ruleScope = rs;
+    modal.ruleLanguage = document.querySelector<HTMLInputElement>("#saluran-rule-language-input")?.value ?? modal.ruleLanguage;
+    modal.ruleEscalation = document.querySelector<HTMLInputElement>("#saluran-rule-escalation-input")?.value ?? modal.ruleEscalation;
+    modal.ruleForbidden = document.querySelector<HTMLInputElement>("#saluran-rule-forbidden-input")?.value ?? modal.ruleForbidden;
+    document.querySelectorAll<HTMLInputElement>("[data-saluran-gvar-name]").forEach((el) => {
+      const i = Number(el.dataset.saluranGvarName);
+      if (saluranGlobalVariables[i]) saluranGlobalVariables[i].name = el.value;
+    });
+    document.querySelectorAll<HTMLInputElement>("[data-saluran-gvar-value]").forEach((el) => {
+      const i = Number(el.dataset.saluranGvarValue);
+      if (saluranGlobalVariables[i]) saluranGlobalVariables[i].value = el.value;
+    });
+    document.querySelectorAll<HTMLInputElement>("[data-saluran-dvar-name]").forEach((el) => {
+      const i = Number(el.dataset.saluranDvarName);
+      if (modal.kind === "saluran" && modal.doorVariables[i]) modal.doorVariables[i].name = el.value;
+    });
+    document.querySelectorAll<HTMLInputElement>("[data-saluran-dvar-value]").forEach((el) => {
+      const i = Number(el.dataset.saluranDvarValue);
+      if (modal.kind === "saluran" && modal.doorVariables[i]) modal.doorVariables[i].value = el.value;
+    });
+  };
+  const saluranRefreshPreview = () => {
+    if (modal.kind !== "saluran") return;
+    const sm2 = modal;
+    saluranSyncDraft();
+    const pre = document.querySelector("#saluran-rule-preview");
+    if (!pre) return;
+    const grp = snapshot?.groupChats.find((g) => g.id === sm2.targetGroupId) ?? snapshot?.groupChats[0];
+    pre.textContent = saluranRuleCardText(sm2.nameDraft.trim(), sm2.ruleTemplate, {
+      purpose: sm2.rulePurpose, senderRoles: sm2.ruleSenderRoles, scope: sm2.ruleScope,
+      language: sm2.ruleLanguage, escalation: sm2.ruleEscalation, forbidden: sm2.ruleForbidden },
+      saluranMergedVariables(sm2.doorVariables,
+        sm2.targetKind === "group" ? (grp?.name ?? "Grup belum dipilih") : (sm2.targetAccountKey || "Akun belum dipilih"),
+        sm2.targetKind === "group" ? "Grup Colab" : "Akun tunggal"));
+  };
+  document.querySelector("[data-saluran-gvar-add]")?.addEventListener("click", () => {
+    saluranSyncDraft(); saluranGlobalVariables = [...saluranGlobalVariables, { name: "", value: "" }]; render();
+  });
+  document.querySelector("[data-saluran-dvar-add]")?.addEventListener("click", () => {
+    if (modal.kind !== "saluran") return;
+    saluranSyncDraft(); modal.doorVariables = [...modal.doorVariables, { name: "", value: "" }]; render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-saluran-gvar-delete]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      saluranSyncDraft();
+      saluranGlobalVariables = saluranGlobalVariables.filter((_, i) => i !== Number(btn.dataset.saluranGvarDelete));
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-saluran-dvar-delete]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "saluran") return;
+      saluranSyncDraft();
+      modal.doorVariables = modal.doorVariables.filter((_, i) => i !== Number(btn.dataset.saluranDvarDelete));
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLInputElement>(
+    "[data-saluran-gvar-name],[data-saluran-gvar-value],[data-saluran-dvar-name],[data-saluran-dvar-value]"
+  ).forEach((el) => el.addEventListener("input", saluranRefreshPreview));
+  // Template switch loads that template's defaults as this door's overrides;
+  // field edits after that are per-door only. Live preview follows typing.
+  document.querySelector("#saluran-rule-template-select")?.addEventListener("change", () => {
+    if (modal.kind !== "saluran") return;
+    saluranSyncDraft();
+    const tpl = SALURAN_RULE_TEMPLATES[modal.ruleTemplate];
+    modal.rulePurpose = tpl.purpose; modal.ruleSenderRoles = tpl.senderRoles;
+    modal.ruleScope = tpl.scope; modal.ruleLanguage = tpl.language;
+    modal.ruleEscalation = tpl.escalation; modal.ruleForbidden = tpl.forbidden;
+    render();
+  });
+  ["#saluran-name-input", "#saluran-rule-purpose-input", "#saluran-rule-roles-input",
+   "#saluran-rule-language-input", "#saluran-rule-escalation-input", "#saluran-rule-forbidden-input",
+  ].forEach((sel) => document.querySelector(sel)?.addEventListener("input", saluranRefreshPreview));
+  document.querySelector("#saluran-rule-scope-select")?.addEventListener("change", () => { saluranSyncDraft(); render(); });
+  document.querySelector("#saluran-target-kind-select")?.addEventListener("change", () => { saluranSyncDraft(); render(); });
+  document.querySelector("#saluran-target-select")?.addEventListener("change", () => { saluranSyncDraft(); render(); });
+  document.querySelector("[data-saluran-whitelist-add]")?.addEventListener("click", () => {
+    if (modal.kind !== "saluran") return;
+    saluranSyncDraft();
+    const id = modal.whitelistDraft.trim();
+    if (id && !modal.allowedSenders.includes(id)) modal.allowedSenders = [...modal.allowedSenders, id];
+    modal.whitelistDraft = "";
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-saluran-whitelist-remove]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "saluran") return;
+      saluranSyncDraft();
+      modal.allowedSenders = modal.allowedSenders.filter((x) => x !== btn.dataset.saluranWhitelistRemove);
+      render();
+    });
+  });
+  document.querySelector("[data-saluran-save]")?.addEventListener("click", () => {
+    if (modal.kind !== "saluran") return;
+    const sm = modal;
+    saluranSyncDraft();
+    // Honest preview: no fake bot, token never retained. The door row keeps
+    // only name/target/whitelist/on-off so multi-door isolation is visible.
+    // Backend (per-door secure token storage, polling/webhook, routing to
+    // group engine, whitelist enforcement) is the next step.
+    const targetLabel = sm.targetKind === "group"
+      ? snapshot?.groupChats.find((g) => g.id === sm.targetGroupId)?.name ?? "Grup belum dipilih"
+      : sm.targetAccountKey || "Akun belum dipilih";
+    const doorName = sm.nameDraft.trim() || `Bot Telegram ${previewSaluranSeq + 1}`;
+    previewSaluranDoors = [...previewSaluranDoors, {
+      id: `preview-door-${++previewSaluranSeq}`,
+      name: doorName,
+      targetKind: sm.targetKind, targetLabel,
+      allowedSenders: [...sm.allowedSenders], enabled: true,
+      ruleTemplate: sm.ruleTemplate,
+      ruleCard: saluranRuleCardText(doorName, sm.ruleTemplate, {
+        purpose: sm.rulePurpose, senderRoles: sm.ruleSenderRoles, scope: sm.ruleScope,
+        language: sm.ruleLanguage, escalation: sm.ruleEscalation, forbidden: sm.ruleForbidden },
+        saluranMergedVariables(sm.doorVariables, targetLabel,
+          sm.targetKind === "group" ? "Grup Colab" : "Akun tunggal")),
+      variables: sm.doorVariables.map((v) => ({ ...v })),
+    }];
+    sm.tokenDraft = "";
+    sm.error = undefined;
+    sm.view = "list";
+    sm.notice = "Pintu pratinjau ditambah (token tidak disimpan, bot belum aktif). Tambah lagi untuk pintu Telegram lain — masing-masing terisolasi.";
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-provider-vis]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const [id, vis] = (btn.dataset.providerVis ?? "").split(":");
+      if (id && (vis === "show" || vis === "more" || vis === "hidden")) {
+        setProviderVisibility(id, vis);
+        rerenderPreservingScroll();
+      }
+    });
+  });
+  document.querySelector("[data-provider-manager-gallery]")?.addEventListener("click", () => {
+    if (modal.kind === "provider-manager") { modal.view = "gallery"; render(); }
+  });
+  document.querySelector("[data-provider-manager-list]")?.addEventListener("click", () => {
+    if (modal.kind === "provider-manager") { modal.view = "list"; render(); }
+  });
+  document.querySelector("[data-gallery-custom]")?.addEventListener("click", () => {
+    modal = { kind: "custom-provider", nameDraft: "", shortNameDraft: "", entryUrlDraft: "", allowedHostsDraft: "" };
+    render();
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-gallery-preset]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const cur = modal;
+      if (cur.kind !== "provider-manager" || cur.saving) return;
+      const preset = CUSTOM_SITE_PRESETS[Number(btn.dataset.galleryPreset ?? "-1")];
+      if (!preset) return;
+      cur.saving = true; cur.error = undefined; render();
+      try {
+        snapshot = await invoke<ManagerSnapshot>("add_custom_provider", {
+          name: preset.name, shortName: preset.shortName, entryUrl: preset.entryUrl,
+          allowedHosts: preset.allowedHosts.split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean),
+        });
+        syncViewModeFromSnapshot(snapshot);
+        if (modal === cur) cur.view = "list";
+      } catch (err) {
+        if (modal === cur) cur.error = String(err);
+      } finally {
+        if (modal === cur) { cur.saving = false; render(); }
+      }
+    });
+  });
+
   document.querySelectorAll<HTMLElement>("[data-chat-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const next = btn.dataset.chatFilter;
@@ -17461,7 +18250,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const orderDraft = buildAllChatPlatformFilterPills(state)
       .filter((p) => p.id !== "all")
       .map((p) => p.id);
-    const hiddenDraft = chatFilterPrefs.hidden.filter((id) => orderDraft.includes(id));
+    // LyxColab: draft derives from the single provider store, not legacy prefs.
+    const hiddenDraft = orderDraft.filter((id) => getProviderVisibility(id) === "sembunyi");
     void setModal({
       kind: "chat-filter-config",
       orderDraft,
@@ -17503,17 +18293,23 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     modal.orderDraft = buildDefaultChatPlatformFilterPills(state)
       .filter((p) => p.id !== "all")
       .map((p) => p.id);
-    modal.hiddenDraft = [];
+    modal.hiddenDraft = modal.orderDraft.filter(
+      (id) => (DEFAULT_PROVIDER_VISIBILITY[id] ?? "show") === "hidden"
+    );
     rerenderPreservingScroll();
   });
 
   document.querySelector("#chat-filter-save-btn")?.addEventListener("click", async () => {
     if (modal.kind !== "chat-filter-config") return;
-    saveChatFilterPrefs({
-      order: modal.orderDraft,
-      hidden: modal.hiddenDraft,
-    });
-    if (chatPlatformFilter !== "all" && chatFilterPrefs.hidden.includes(chatPlatformFilter)) {
+    // LyxColab single source: unchecked = sembunyi everywhere; re-checking a
+    // sembunyi provider restores tampil; lainnya state is preserved.
+    for (const id of modal.orderDraft) {
+      if (id === "group" || id === "external") continue;
+      if (modal.hiddenDraft.includes(id)) setProviderVisibility(id, "hidden");
+      else if (getProviderVisibility(id) === "sembunyi") setProviderVisibility(id, "show");
+    }
+    saveChatFilterPrefs({ order: modal.orderDraft, hidden: [] }); // legacy field retired
+    if (chatPlatformFilter !== "all" && !isProviderVisibleIn(chatPlatformFilter, "rail")) {
       setChatPlatformFilter("all");
     }
     await setModal({ kind: "none" });
@@ -19743,7 +20539,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       tab: initialTab,
       minimizeToTray: state.settings.minimizeToTray,
       preventSleep: Boolean(state.settings.preventSleep),
-      telemetryEnabled: state.settings.telemetryEnabled ?? true,
+      telemetryEnabled: state.settings.telemetryEnabled ?? LYXCOLAB_PHONE_HOME.telemetryDefaultEnabled,
       diagSummary: "",
       diagPreview: null,
       diagBusy: false,
@@ -19831,7 +20627,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector<HTMLSelectElement>("#modal-language-select")?.addEventListener("change", (event) => {
     const value = (event.currentTarget as HTMLSelectElement).value;
-    if (value !== "zh-CN" && value !== "en") return;
+    if (value !== "zh-CN" && value !== "en" && value !== "id") return;
     setLanguage(value);
     void syncNativeLanguage();
     rerenderPreservingScroll();
@@ -23075,16 +23871,20 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const pid = btn.dataset.moveProviderId;
       const dir = btn.dataset.moveDir;
       if (!pid || (dir !== "up" && dir !== "down")) return;
-      const enabledIds = state.providers.filter((p) => p.enabled).map((p) => p.id);
-      const disabledIds = state.providers.filter((p) => !p.enabled).map((p) => p.id);
-      const idx = enabledIds.indexOf(pid as ProviderId);
+      // LyxColab: reorder among visible (akun) providers only; sembunyi/removed
+      // providers keep their stored slots so unhiding restores their place.
+      const allIds = state.providers.map((p) => p.id);
+      const visibleIds = visibleProviders(state, "akun").map((p) => p.id);
+      const idx = visibleIds.indexOf(pid as ProviderId);
       if (idx === -1) return;
       const targetIdx = dir === "up" ? idx - 1 : idx + 1;
-      if (targetIdx < 0 || targetIdx >= enabledIds.length) return;
-      [enabledIds[idx], enabledIds[targetIdx]] = [enabledIds[targetIdx], enabledIds[idx]];
-      await callCommand("reorder_providers", {
-        orderedProviderIds: [...enabledIds, ...disabledIds],
-      });
+      if (targetIdx < 0 || targetIdx >= visibleIds.length) return;
+      [visibleIds[idx], visibleIds[targetIdx]] = [visibleIds[targetIdx], visibleIds[idx]];
+      let vi = 0;
+      const orderedProviderIds = allIds.map((id) =>
+        visibleIds.includes(id) ? visibleIds[vi++] : id
+      );
+      await callCommand("reorder_providers", { orderedProviderIds });
     });
   });
 
@@ -27922,9 +28722,11 @@ async function bootstrap(): Promise<void> {
   window.visualViewport?.addEventListener("resize", handleDesktopLayoutChange);
   requestAnimationFrame(handleDesktopLayoutChange);
   void refreshProxyHealth(snapshot.selectedProviderId);
-  setTimeout(() => {
-    void runCheckForUpdates(true);
-  }, 3000);
+  if (LYXCOLAB_PHONE_HOME.autoUpdateCheckEnabled) {
+    setTimeout(() => {
+      void runCheckForUpdates(true);
+    }, 3000);
+  }
   window.setInterval(() => {
     void maybeAutoCheckForUpdates();
   }, 30 * 60 * 1000);
@@ -28089,7 +28891,7 @@ function renderImChannelsSettingsCard(
   m: Extract<ModalMode, { kind: "settings" }>,
   state: ManagerSnapshot
 ): string {
-  const channels = state.settings.imChannels ?? [];
+  const channels = visibleImChannels(state); // hidden kinds (QQ/WeChat) never render
   const statusMap = new Map<string, ImChannelRuntimeStatus>();
   for (const st of m.imStatuses ?? []) {
     statusMap.set(st.id, st);
@@ -28120,7 +28922,7 @@ function renderImChannelsSettingsCard(
             const st = statusMap.get(ch.id);
             const pillCls = st?.connected ? "ok" : st?.lastError ? "err" : "";
             const pillTxt = st?.stateLabel || (ch.enabled ? t("正在运行") : t("已停用"));
-            const kindLbl = ch.kind === "wechat_ilink" ? t("微信 iLink") : t("QQ 机器人");
+            const kindLbl = channelKindLabel(ch.kind);
             let targetDesc = t("绑定：未选择目标");
             if (ch.targetKind === "group" && ch.targetGroupId) {
               const g = state.groupChats.find((x) => x.id === ch.targetGroupId);
@@ -28170,7 +28972,7 @@ function renderImChannelsSettingsCard(
           })
           .join("")}
       </div>`
-    : `<div class="modal-hint">${tHtml("暂未配置外部消息通道。接入后可在微信或 QQ 里直接给叠号群聊或单聊账号发指令并接收回复。")}</div>`;
+    : `<div class="modal-hint">Belum ada saluran. Tambah Telegram untuk memberi instruksi ke grup/akun dari Telegram.</div>`;
 
   const ed = m.imEditing;
   const editorHtml = ed
@@ -28313,10 +29115,9 @@ function renderImChannelsSettingsCard(
   return `
     <div class="setting-field bridge-settings-card">
       <div class="setting-field-head">
-        <span class="modal-desc">${tHtml("外部消息通道（微信 iLink / QQ 机器人）")}</span>
+        <span class="modal-desc">Saluran (Telegram)</span>
         <div class="bridge-actions-row">
-          <button id="modal-im-add-wx-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("+ 添加微信 iLink")}</button>
-          <button id="modal-im-add-qq-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("+ 添加 QQ 机器人")}</button>
+          <button class="btn mini-test-btn" data-open-saluran="1" type="button" ${saving ? "disabled" : ""}>+ Tambah Saluran Telegram</button>
         </div>
       </div>
       ${listHtml}

@@ -1,4 +1,8 @@
 export const english = {
+  "日常": "Daily",
+  "协作": "Colab",
+  "同步与备份": "Sync & Backup",
+  "高级": "Advanced",
   "界面语言": "Language",
   "跟随系统": "System default",
   "纽约": "New York",
@@ -66,6 +70,7 @@ export const english = {
   "管理代理池": "Manage pools",
   "多端加密同步": "Encrypted sync",
   "全部": "All",
+  "更多": "More",
   "{0}: [附件 {1}]": "{0}: [Attachment: {1}]",
   "{0} 位成员协同": "Collaborating with {0}",
   "{0} 个 AI 成员 · 点击进入协同": "AI members: {0} · Open chat",
@@ -1255,7 +1260,7 @@ export const english = {
   "已保存到下载目录：{0}": "Saved to Downloads: {0}",
   "已保存：{0}": "Saved: {0}",
   "已复制全文": "Copied full text",
-  "叠号": "Diehao",
+  "叠号": "LyxColab",
   "常规": "General",
   "文件下载位置": "Download location",
   "系统默认下载目录": "System default Downloads folder",
@@ -1795,4 +1800,6 @@ export const english = {
   "暖橙": "Warm Orange",
   "霓虹粉": "Neon Pink",
   "极简灰": "Minimal Gray",
+  "默认关闭，仅在你主动勾选后才上报功能计数、版本号与平台等匿名指标，不包含账号、Cookie、聊天记录、提示词或代理地址；取消勾选后立即停止统计。": "Off by default. Only if you opt in: anonymous feature counts, version, and platform. No accounts, cookies, chats, prompts, or proxy addresses; stops when unchecked.",
+  "LyxColab 更新通道尚未开通，暂无可用更新。": "The LyxColab update channel is not available yet; no updates for now.",
 } as const;
