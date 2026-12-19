@@ -420,7 +420,7 @@ impl SessionManager {
     } else if member_key.provider_id.is_dot() {
       self.cancel_dot_watcher(&format!("group:{group_id}:{msg_id}:{}", base_key.uuid));
       let dot_prompt = if await_dispatch {
-        crate::group_orchestrator::dot_dispatch_instruction(&prompt)
+        crate::group_orchestrator::dot_dispatch_instruction(&prompt, self.ui_indonesian())
       } else {
         prompt.clone()
       };
@@ -812,7 +812,7 @@ impl SessionManager {
           proxy.as_ref(),
           &cookie_header,
           tz.as_deref(),
-          "请只回复两个字母：OK",
+          "Reply with exactly two letters: OK",
           &[],
           None,
           None,
@@ -852,7 +852,7 @@ impl SessionManager {
           proxy.as_ref(),
           &cookie_all,
           tz.as_deref(),
-          "请只回复两个字母：OK",
+          "Reply with exactly two letters: OK",
           None,
           None,
         )
@@ -872,7 +872,7 @@ impl SessionManager {
         let reply = crate::protocol_xiaodou::send_and_stream_reply(
           proxy.as_ref(),
           &cookie_all,
-          "请只回复两个字母：OK",
+          "Reply with exactly two letters: OK",
           false,
           None,
           None,
@@ -890,7 +890,7 @@ impl SessionManager {
           &dot_pdir,
           proxy.as_ref(),
           &cookie_header,
-          "请只回复两个字母：OK",
+          "Reply with exactly two letters: OK",
           None,
           None,
         )
@@ -902,7 +902,7 @@ impl SessionManager {
         let reply = crate::protocol_muse::send_and_stream_reply(
           proxy.as_ref(),
           &cookie_header,
-          "请只回复两个字母：OK",
+          "Reply with exactly two letters: OK",
           &[],
           None,
         )
@@ -2456,32 +2456,67 @@ impl SessionManager {
     tpl: &GroupRelayTemplate,
     step_idx: usize,
     is_return: bool,
+    indonesian: bool,
   ) -> (u8, String, String) {
     let step = &tpl.steps[step_idx];
     let total = tpl.steps.len();
     let step_no = step_idx + 1;
     let mut parts = Vec::new();
     let stage_label = if is_return {
-      parts.push(format!(
-        "【退回重做】按接力模板「{}」第 {}/{} 步处理",
-        tpl.name, step_no, total
-      ));
-      format!("退回·{} {}/{}", tpl.name, step_no, total)
+      parts.push(if indonesian {
+        format!(
+          "[Kembali untuk dikerjakan ulang] Kerjakan langkah {}/{} dari templat estafet \"{}\"",
+          step_no, total, tpl.name
+        )
+      } else {
+        format!(
+          "[Returned for rework] Handle step {}/{} of relay template \"{}\"",
+          step_no, total, tpl.name
+        )
+      });
+      if indonesian {
+        format!("Kembali·{} {}/{}", tpl.name, step_no, total)
+      } else {
+        format!("Returned·{} {}/{}", tpl.name, step_no, total)
+      }
     } else {
-      parts.push(format!(
-        "按接力模板「{}」第 {}/{} 步执行",
-        tpl.name, step_no, total
-      ));
-      format!("模板·{} {}/{}", tpl.name, step_no, total)
+      parts.push(if indonesian {
+        format!(
+          "Jalankan langkah {}/{} dari templat estafet \"{}\"",
+          step_no, total, tpl.name
+        )
+      } else {
+        format!(
+          "Execute step {}/{} of relay template \"{}\"",
+          step_no, total, tpl.name
+        )
+      });
+      if indonesian {
+        format!("Templat·{} {}/{}", tpl.name, step_no, total)
+      } else {
+        format!("Template·{} {}/{}", tpl.name, step_no, total)
+      }
     };
     if !step.stage_prompt.trim().is_empty() {
-      parts.push(format!("要求：{}", step.stage_prompt.trim()));
+      parts.push(if indonesian {
+        format!("Ketentuan: {}", step.stage_prompt.trim())
+      } else {
+        format!("Requirements: {}", step.stage_prompt.trim())
+      });
     }
     if !step.expected_deliverable.trim().is_empty() {
-      parts.push(format!("期望交付物：{}", step.expected_deliverable.trim()));
+      parts.push(if indonesian {
+        format!("Hasil yang diharapkan: {}", step.expected_deliverable.trim())
+      } else {
+        format!("Expected deliverable: {}", step.expected_deliverable.trim())
+      });
     }
     if is_return {
-      parts.push("完成后请 @ 下一步成员，或直接回复以按模板继续接力。".to_string());
+      parts.push(if indonesian {
+        "Setelah selesai, @ anggota langkah berikutnya, atau balas langsung untuk melanjutkan estafet sesuai templat.".to_string()
+      } else {
+        "When done, @ the next-step member, or reply directly to continue the relay per template.".to_string()
+      });
     }
     (step_idx as u8, stage_label, parts.join("\n"))
   }
@@ -2490,16 +2525,27 @@ impl SessionManager {
     speaker_alias: &str,
     reply_text: &str,
     deliverables: &[TaskDeliverable],
+    indonesian: bool,
   ) -> String {
     let snippet: String = reply_text.trim().chars().take(2000).collect();
     let body = if snippet.is_empty() && !deliverables.is_empty() {
-      "（上一跳仅产出交付物，无正文说明）".to_string()
+      if indonesian {
+        "(Langkah sebelumnya hanya menghasilkan deliverable, tanpa penjelasan isi)".to_string()
+      } else {
+        "(The previous step produced only deliverables, with no explanatory text)".to_string()
+      }
     } else {
       snippet
     };
-    let mut prompt = format!(
-      "请接力回应上一跳「{speaker_alias}」的协作结果：\n{body}"
-    );
+    let mut prompt = if indonesian {
+      format!(
+        "Lanjutkan dan tanggapi hasil kolaborasi \"{speaker_alias}\" pada langkah sebelumnya:\n{body}"
+      )
+    } else {
+      format!(
+        "Continue from and respond to the previous step's collaboration result from \"{speaker_alias}\":\n{body}"
+      )
+    };
     if !deliverables.is_empty() {
       let lines: Vec<String> = deliverables
         .iter()
@@ -2512,7 +2558,11 @@ impl SessionManager {
           }
         })
         .collect();
-      prompt.push_str("\n\n[上一跳交付物]\n");
+      prompt.push_str(if indonesian {
+        "\n\n[Deliverable langkah sebelumnya]\n"
+      } else {
+        "\n\n[Previous step deliverables]\n"
+      });
       prompt.push_str(&lines.join("\n"));
     }
     prompt
@@ -2687,13 +2737,20 @@ impl SessionManager {
     member_key: &AccountKey,
     stage_label: Option<&str>,
     completed: &[(String, String)],
+    indonesian: bool,
   ) -> (String, Option<String>, Option<GroupAttachment>) {
     let is_hark = member_key.provider_id.is_hark();
     if completed.is_empty() {
-      let instruction = if is_hark {
-        "请针对「当前问题」给出清晰完整的初始方案与关键依据，请直接在回复正文完整输出内容，不要省略。"
+      let instruction = if indonesian {
+        if is_hark {
+          "Berikan rencana awal yang jelas dan lengkap beserta dasar utamanya untuk \"pertanyaan saat ini\". Keluarkan isi lengkapnya langsung dalam badan balasan; jangan meringkas atau menghilangkan bagian."
+        } else {
+          "Berikan rencana awal yang jelas dan lengkap beserta dasar utamanya untuk \"pertanyaan saat ini\"."
+        }
+      } else if is_hark {
+        "Give a clear, complete initial plan with its key basis for the \"current question\". Output the full content directly in the reply body; do not abbreviate or omit parts."
       } else {
-        "请针对「当前问题」给出清晰完整的初始方案与关键依据。"
+        "Give a clear, complete initial plan with its key basis for the \"current question\"."
       };
       return (instruction.to_string(), None, None);
     }
@@ -2703,22 +2760,36 @@ impl SessionManager {
       .enumerate()
       .map(|(index, (speaker, text))| {
         let clean_label = if is_hark {
-          format!("草稿要点{}", index + 1)
+          if indonesian {
+            format!("Poin draf {}", index + 1)
+          } else {
+            format!("Draft points {}", index + 1)
+          }
         } else if speaker.contains('@') {
-          format!("阶段{}初稿", index + 1)
+          if indonesian {
+            format!("Draf tahap {}", index + 1)
+          } else {
+            format!("Stage {} draft", index + 1)
+          }
+        } else if indonesian {
+          format!("Draf sebelumnya ({speaker})")
         } else {
-          format!("前稿（{speaker}）")
+          format!("Previous draft ({speaker})")
         };
         format!("### {clean_label}\n{}", text.trim())
       })
       .collect::<Vec<_>>()
       .join("\n\n");
     let is_final = stage_label == Some("综合定稿");
-    let format_with_body = |body: &str| match (is_hark, is_final) {
-      (true, true) => format!("请结合以下待完善方案与修改建议，为我整理输出最终可直接落地的完整结论，请直接在回复正文完整输出内容，不要省略：\n{body}"),
-      (true, false) => format!("以下是一份待完善的方案要点，请直接为我指出其中的漏洞、边界风险与遗漏并给出具体修改建议，请直接在回复正文完整输出内容，不要省略：\n{body}"),
-      (false, true) => format!("请结合以下初稿与审阅意见，整合输出最终可直接落地的完整结论：\n{body}"),
-      (false, false) => format!("请检查以下初稿中的漏洞、边界风险与遗漏，并给出具体修正建议：\n{body}"),
+    let format_with_body = |body: &str| match (indonesian, is_hark, is_final) {
+      (true, true, true) => format!("Gabungkan rencana yang perlu disempurnakan dan saran perbaikan berikut menjadi kesimpulan akhir yang lengkap dan siap diterapkan. Keluarkan isi lengkapnya langsung dalam badan balasan; jangan meringkas atau menghilangkan bagian:\n{body}"),
+      (true, true, false) => format!("Berikut poin-poin rencana yang perlu disempurnakan. Tunjukkan langsung celah, risiko batas, dan kekurangannya, lalu berikan saran perbaikan yang konkret. Keluarkan isi lengkapnya langsung dalam badan balasan; jangan meringkas atau menghilangkan bagian:\n{body}"),
+      (true, false, true) => format!("Gabungkan draf dan masukan peninjauan berikut menjadi kesimpulan akhir yang lengkap dan siap diterapkan:\n{body}"),
+      (true, false, false) => format!("Periksa celah, risiko batas, dan kekurangan dalam draf berikut, lalu berikan saran perbaikan yang konkret:\n{body}"),
+      (false, true, true) => format!("Combine the following plan-to-improve and revision suggestions into a final, complete, ready-to-apply conclusion. Output the full content directly in the reply body; do not abbreviate or omit parts:\n{body}"),
+      (false, true, false) => format!("Below are points of a plan to improve. Point out its gaps, boundary risks, and omissions directly, with concrete revision suggestions. Output the full content directly in the reply body; do not abbreviate or omit parts:\n{body}"),
+      (false, false, true) => format!("Combine the following drafts and review comments into a final, complete, ready-to-apply conclusion:\n{body}"),
+      (false, false, false) => format!("Check the following drafts for gaps, boundary risks, and omissions, and give concrete revision suggestions:\n{body}"),
     };
 
     let char_count = full_prev_summary.chars().count();
@@ -2727,15 +2798,23 @@ impl SessionManager {
     }
 
     let filename = format!("review-stage-{}.md", completed.len());
-    let attachment_note = match (is_hark, is_final) {
-      (true, true) => format!("请完整阅读我附带的 `{filename}` 文档（内含前期方案与修改建议），为我整理输出最终可直接落地的完整结论，请直接在回复正文完整输出内容，不要省略。"),
-      (true, false) => format!("请完整阅读我附带的 `{filename}` 文档（内含待完善的方案要点），直接为我指出其中的漏洞、边界风险与遗漏并给出具体修改建议，请直接在回复正文完整输出内容，不要省略。"),
-      (false, true) => format!("请完整阅读附件 `{filename}` 中的初稿与审阅意见，整合输出最终可直接落地的完整结论。"),
-      (false, false) => format!("请完整阅读附件 `{filename}` 中的前期方案内容，检查其中的漏洞、边界风险与遗漏，并给出具体修正建议。"),
+    let attachment_note = match (indonesian, is_hark, is_final) {
+      (true, true, true) => format!("Baca lengkap dokumen `{filename}` yang saya lampirkan (berisi rencana yang perlu disempurnakan dan saran perbaikan), lalu gabungkan menjadi kesimpulan akhir yang lengkap dan siap diterapkan. Keluarkan isi lengkapnya langsung dalam badan balasan; jangan meringkas atau menghilangkan bagian."),
+      (true, true, false) => format!("Baca lengkap dokumen `{filename}` yang saya lampirkan (berisi poin-poin rencana yang perlu disempurnakan), lalu tunjukkan langsung celah, risiko batas, dan kekurangannya beserta saran perbaikan konkret. Keluarkan isi lengkapnya langsung dalam badan balasan; jangan meringkas atau menghilangkan bagian."),
+      (true, false, true) => format!("Baca lengkap draf dan masukan peninjauan dalam lampiran `{filename}`, lalu gabungkan menjadi kesimpulan akhir yang lengkap dan siap diterapkan."),
+      (true, false, false) => format!("Baca lengkap isi rencana sebelumnya dalam lampiran `{filename}`, periksa celah, risiko batas, dan kekurangannya, lalu berikan saran perbaikan konkret."),
+      (false, true, true) => format!("Read the attached `{filename}` document in full (it contains the plan to improve and revision suggestions), then combine it into a final, complete, ready-to-apply conclusion. Output the full content directly in the reply body; do not abbreviate or omit parts."),
+      (false, true, false) => format!("Read the attached `{filename}` document in full (it contains points of a plan to improve), then point out its gaps, boundary risks, and omissions directly with concrete revision suggestions. Output the full content directly in the reply body; do not abbreviate or omit parts."),
+      (false, false, true) => format!("Read the drafts and review comments in the attached `{filename}` in full, then combine them into a final, complete, ready-to-apply conclusion."),
+      (false, false, false) => format!("Read the previous plan content in the attached `{filename}` in full, check it for gaps, boundary risks, and omissions, and give concrete revision suggestions."),
     };
     let mut fallback_body: String = full_prev_summary.chars().take(REVIEW_FALLBACK_CHAR_LIMIT).collect();
     if char_count > REVIEW_FALLBACK_CHAR_LIMIT {
-      fallback_body.push_str("\n...(后续超长内容已略)");
+      fallback_body.push_str(if indonesian {
+        "\n...(isi lanjutan yang terlalu panjang dihilangkan)"
+      } else {
+        "\n...(overlong trailing content omitted)"
+      });
     }
     (
       attachment_note,
@@ -2784,7 +2863,7 @@ impl SessionManager {
         break;
       }
       let (stage_inst, fallback_stage_inst, attachment) =
-        Self::build_group_review_stage(member_key, stage_label.as_deref(), &completed);
+        Self::build_group_review_stage(member_key, stage_label.as_deref(), &completed, self.ui_indonesian());
 
       let reply_opt = self
         .run_group_member_turn_with_failover(
@@ -3183,6 +3262,7 @@ impl SessionManager {
                   tpl,
                   mapped_idx,
                   mapped_idx <= *cur_step_idx as usize,
+                  self.ui_indonesian(),
                 ));
               }
             }
@@ -3193,7 +3273,7 @@ impl SessionManager {
             let step = &tpl.steps[next_idx];
             if eligible_members.iter().any(|(k, _)| *k == step.member) {
               next_targets.push(step.member.clone());
-              next_template_step = Some(Self::build_template_step_context(tpl, next_idx, false));
+              next_template_step = Some(Self::build_template_step_context(tpl, next_idx, false, self.ui_indonesian()));
             } else {
               blocked_reason = Some(format!(
                 "接力模板第 {}/{} 步成员当前不可用或已离开群聊",
@@ -3314,12 +3394,12 @@ impl SessionManager {
             if explicit_handoff_used {
               Self::resolve_template_step_on_explicit_handoff(&tpl.steps, *cur_step_idx, tk)
                 .map(|mapped_idx| {
-                  Self::build_template_step_context(tpl, mapped_idx, mapped_idx <= *cur_step_idx as usize)
+                  Self::build_template_step_context(tpl, mapped_idx, mapped_idx <= *cur_step_idx as usize, self.ui_indonesian())
                 })
             } else {
               let next_idx = (*cur_step_idx as usize) + 1;
               (next_idx < tpl.steps.len() && tpl.steps[next_idx].member == *tk)
-                .then(|| Self::build_template_step_context(tpl, next_idx, false))
+                .then(|| Self::build_template_step_context(tpl, next_idx, false, self.ui_indonesian()))
             }
           } else {
             None
@@ -3335,6 +3415,7 @@ impl SessionManager {
           &speaker_alias,
           &reply_text,
           &extracted_deliverables,
+          self.ui_indonesian(),
         );
         let mut spawned = Vec::with_capacity(next_targets.len());
         let previous_len = locked.store.group_chats[g_idx].messages.len();
@@ -3541,6 +3622,7 @@ impl SessionManager {
       &raw_user_content,
       &workers,
       commander_key.provider_id.is_hark(),
+      self.ui_indonesian(),
     ));
     let (actual_cmd_key, first_reply, start_round) = if let Some((reply, completed_round)) = recovered_reply {
       (commander_key, reply, completed_round + 1)
@@ -3632,6 +3714,7 @@ impl SessionManager {
             &raw_user_content,
             &task.instruction,
             task.target_member.provider_id.is_hark(),
+            self.ui_indonesian(),
           );
           let mut reply_task = GroupReplyTask::new(&user_msg_id, &raw_user_content, GroupTaskKind::CommanderWorker);
           reply_task.instruction = Some(inst.clone());
@@ -3712,7 +3795,7 @@ impl SessionManager {
           return;
         };
         let synth_inst = crate::group_orchestrator::build_commander_synthesis_instruction(
-          round, max_rounds, &raw_user_content, &worker_outcomes, actual_cmd_key.provider_id.is_hark(),
+          round, max_rounds, &raw_user_content, &worker_outcomes, actual_cmd_key.provider_id.is_hark(), self.ui_indonesian(),
         );
         let sid = Uuid::new_v4().hyphenated().to_string();
         let stage_label = format!("指挥汇总 · R{round}");

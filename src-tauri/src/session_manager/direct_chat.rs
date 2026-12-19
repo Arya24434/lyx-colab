@@ -529,7 +529,11 @@ impl SessionManager {
     false
   }
 
-  pub(super) fn build_muse_direct_prompt(messages: &[GroupChatMessage], latest_user_content: &str) -> Option<String> {
+  pub(super) fn build_muse_direct_prompt(
+    messages: &[GroupChatMessage],
+    latest_user_content: &str,
+    indonesian: bool,
+  ) -> Option<String> {
     let history: Vec<String> = messages
       .iter()
       .rev()
@@ -539,7 +543,13 @@ impl SessionManager {
       .into_iter()
       .rev()
       .map(|m| {
-        let speaker = if m.role == "user" { "用户" } else { "助手" };
+        let speaker = if m.role == "user" {
+          if indonesian { "Pengguna" } else { "User" }
+        } else if indonesian {
+          "Asisten"
+        } else {
+          "Assistant"
+        };
         let snippet = m.content.trim().chars().take(600).collect::<String>();
         format!("{}: {}", speaker, snippet)
       })
@@ -547,11 +557,19 @@ impl SessionManager {
     if history.is_empty() {
       None
     } else {
-      Some(format!(
-        "以下是同一会话中的近期上下文，请承接语境继续回复用户最新问题：\n{}\n\n用户最新问题：{}",
-        history.join("\n"),
-        latest_user_content
-      ))
+      Some(if indonesian {
+        format!(
+          "Berikut konteks terbaru dari percakapan yang sama. Lanjutkan konteksnya dan jawab pertanyaan terbaru pengguna:\n{}\n\nPertanyaan terbaru pengguna: {}",
+          history.join("\n"),
+          latest_user_content
+        )
+      } else {
+        format!(
+          "Recent context from the same conversation follows. Continue from it and answer the user's latest question:\n{}\n\nUser's latest question: {}",
+          history.join("\n"),
+          latest_user_content
+        )
+      })
     }
   }
 
@@ -1624,11 +1642,11 @@ impl SessionManager {
       let last_remote_event_id = locked.store.cue_direct_chats[pos].last_remote_event_id.clone();
       let mut ctx_prompt = if key.provider_id.is_muse() || key.provider_id.is_external() {
         let base_p = if content.is_empty() && !atts.is_empty() {
-          "请查看并处理我上传的附件。"
+          if self.ui_indonesian() { "Lihat dan proses lampiran yang saya unggah." } else { "Please look at and process the attachment I uploaded." }
         } else {
           content.as_str()
         };
-        Self::build_muse_direct_prompt(&locked.store.cue_direct_chats[pos].messages, base_p)
+        Self::build_muse_direct_prompt(&locked.store.cue_direct_chats[pos].messages, base_p, self.ui_indonesian())
           .or_else(|| {
             if content.is_empty() && !atts.is_empty() {
               Some(base_p.to_string())
@@ -1639,15 +1657,15 @@ impl SessionManager {
       } else if key.provider_id.is_cue() {
         active_cue_agent
           .as_ref()
-          .and_then(|prof| Self::format_cue_role_prompt(prof, &content))
+          .and_then(|prof| Self::format_cue_role_prompt(prof, &content, self.ui_indonesian()))
       } else {
         None
       };
       if locked.store.settings.ai_note_access_enabled {
-        let note_prefix = note_agent::build_note_index_prompt(&locked.store.notes);
+        let note_prefix = note_agent::build_note_index_prompt(&locked.store.notes, self.ui_indonesian());
         let base_user = ctx_prompt.take().unwrap_or_else(|| {
           if content.is_empty() && !atts.is_empty() {
-            "请查看并处理我上传的附件。".to_string()
+            if self.ui_indonesian() { "Lihat dan proses lampiran yang saya unggah.".to_string() } else { "Please look at and process the attachment I uploaded.".to_string() }
           } else {
             content.clone()
           }
@@ -1660,7 +1678,7 @@ impl SessionManager {
           crate::desktop_tools::reset_chat_desktop_session(&chat_key);
           let base_user = ctx_prompt.take().unwrap_or_else(|| {
             if content.is_empty() && !atts.is_empty() {
-              "请查看并处理我上传的附件。".to_string()
+              if self.ui_indonesian() { "Lihat dan proses lampiran yang saya unggah.".to_string() } else { "Please look at and process the attachment I uploaded.".to_string() }
             } else {
               content.clone()
             }
@@ -1672,7 +1690,7 @@ impl SessionManager {
       if let Some(ref attach_note) = cached_attach_note {
         let base_user = ctx_prompt.take().unwrap_or_else(|| {
           if content.is_empty() && !atts.is_empty() {
-            "请查看并处理我上传的附件。".to_string()
+            if self.ui_indonesian() { "Lihat dan proses lampiran yang saya unggah.".to_string() } else { "Please look at and process the attachment I uploaded.".to_string() }
           } else {
             content.clone()
           }
@@ -1826,11 +1844,18 @@ impl SessionManager {
             let pid_ap = channel_key.provider_id.clone();
             let uuid_ap = channel_key.uuid.clone();
             let mid_ap = assistant_msg_id.to_string();
-            let loop_sys = if include_desktop_tools {
-              "你是运行在多智能体管理台中的直连单聊助手，可使用桌面工具协助用户操作电脑，并用清晰结构化的中文回复结果。"
+            let loop_sys = if mgr.ui_indonesian() {
+              if include_desktop_tools {
+                "Kamu adalah asisten chat langsung di LyxColab. Kamu dapat memakai alat desktop untuk membantu pengguna mengoperasikan komputer. Jawab langsung dan jelas; jangan menawarkan menu layanan pengelolaan agen kecuali diminta. Balas dalam bahasa yang sama dengan pesan pengguna; jika tidak jelas, gunakan Bahasa Indonesia."
+              } else {
+                "Kamu adalah asisten chat langsung di LyxColab. Kamu dapat memanggil alat ekstensi MCP yang terhubung untuk membantu pengguna menyelesaikan tugas. Jawab langsung dan jelas; jangan menawarkan menu layanan pengelolaan agen kecuali diminta. Balas dalam bahasa yang sama dengan pesan pengguna; jika tidak jelas, gunakan Bahasa Indonesia."
+              }
+            } else if include_desktop_tools {
+              "You are a direct-chat assistant in LyxColab. You may use desktop tools to help the user operate the computer. Answer directly and clearly; do not offer a menu of agent-management services unless asked. Reply in the same language as the user's message; if unclear, use English."
             } else {
-              "你是运行在多智能体管理台中的直连单聊助手，可直接调用已接入的 MCP 扩展工具协助用户完成任务，并用清晰结构化的中文回复结果。"
+              "You are a direct-chat assistant in LyxColab. You may call connected MCP extension tools to help the user complete tasks. Answer directly and clearly; do not offer a menu of agent-management services unless asked. Reply in the same language as the user's message; if unclear, use English."
             };
+            let _ = &loop_sys_owned;
             let loop_res = crate::group_transport::execute_openai_computer_use_loop(
               ext,
               loop_sys,
@@ -1903,7 +1928,11 @@ impl SessionManager {
         let _ = (&cu_settings, &mcp_servers);
         crate::group_transport::execute_openai_api_turn_with_attachments(
           ext,
-          "你是运行在多智能体管理台中的直连单聊助手，请使用清晰结构化的中文或用户语言直接回复。",
+          if mgr.ui_indonesian() {
+            "Kamu adalah asisten chat langsung di LyxColab. Jawab langsung dan jelas; jangan menawarkan menu layanan pengelolaan agen kecuali diminta. Balas dalam bahasa yang sama dengan pesan pengguna; jika tidak jelas, gunakan Bahasa Indonesia."
+          } else {
+            "You are a direct-chat assistant in LyxColab. Answer directly and clearly; do not offer a menu of agent-management services unless asked. Reply in the same language as the user's message; if unclear, use English."
+          },
           prompt_to_send,
           attachments,
           move |partial| {
@@ -3443,11 +3472,11 @@ impl SessionManager {
       };
       let mut ctx_prompt = if key.provider_id.is_muse() || key.provider_id.is_external() {
         let base_p = if prompt.is_empty() && !retry_atts.is_empty() {
-          "请查看并处理我上传的附件。"
+          if self.ui_indonesian() { "Lihat dan proses lampiran yang saya unggah." } else { "Please look at and process the attachment I uploaded." }
         } else {
           prompt.as_str()
         };
-        Self::build_muse_direct_prompt(&locked.store.cue_direct_chats[pos].messages[..msg_idx], base_p)
+        Self::build_muse_direct_prompt(&locked.store.cue_direct_chats[pos].messages[..msg_idx], base_p, self.ui_indonesian())
           .or_else(|| {
             if prompt.is_empty() && !retry_atts.is_empty() {
               Some(base_p.to_string())
@@ -3458,15 +3487,15 @@ impl SessionManager {
       } else if key.provider_id.is_cue() {
         cue_role_prof
           .as_ref()
-          .and_then(|prof| Self::format_cue_role_prompt(prof, &prompt))
+          .and_then(|prof| Self::format_cue_role_prompt(prof, &prompt, self.ui_indonesian()))
       } else {
         None
       };
       if locked.store.settings.ai_note_access_enabled {
-        let note_prefix = note_agent::build_note_index_prompt(&locked.store.notes);
+        let note_prefix = note_agent::build_note_index_prompt(&locked.store.notes, self.ui_indonesian());
         let base_user = ctx_prompt.take().unwrap_or_else(|| {
           if prompt.is_empty() && !retry_atts.is_empty() {
-            "请查看并处理我上传的附件。".to_string()
+            if self.ui_indonesian() { "Lihat dan proses lampiran yang saya unggah.".to_string() } else { "Please look at and process the attachment I uploaded.".to_string() }
           } else {
             prompt.clone()
           }
@@ -3479,7 +3508,7 @@ impl SessionManager {
           crate::desktop_tools::reset_chat_desktop_session(&chat_key);
           let base_user = ctx_prompt.take().unwrap_or_else(|| {
             if prompt.is_empty() && !retry_atts.is_empty() {
-              "请查看并处理我上传的附件。".to_string()
+              if self.ui_indonesian() { "Lihat dan proses lampiran yang saya unggah.".to_string() } else { "Please look at and process the attachment I uploaded.".to_string() }
             } else {
               prompt.clone()
             }
@@ -3491,7 +3520,7 @@ impl SessionManager {
       if let Some(ref attach_note) = retry_cached_attach_note {
         let base_user = ctx_prompt.take().unwrap_or_else(|| {
           if prompt.is_empty() && !retry_atts.is_empty() {
-            "请查看并处理我上传的附件。".to_string()
+            if self.ui_indonesian() { "Lihat dan proses lampiran yang saya unggah.".to_string() } else { "Please look at and process the attachment I uploaded.".to_string() }
           } else {
             prompt.clone()
           }

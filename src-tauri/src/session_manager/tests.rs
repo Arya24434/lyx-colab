@@ -2355,8 +2355,8 @@
         created_at_ms: 1001,
       },
     ];
-    let prompt = SessionManager::build_a2a_relay_prompt("ChatGPT", "配图已生成", &deliverables);
-    assert!(prompt.contains("[上一跳交付物]"));
+    let prompt = SessionManager::build_a2a_relay_prompt("ChatGPT", "配图已生成", &deliverables, true);
+    assert!(prompt.contains("[Deliverable langkah sebelumnya]"));
     assert!(prompt.contains("[image] 图片 1: /tmp/poster.png"));
     assert!(prompt.contains("[url] https://example.com/ref"));
   }

@@ -37,6 +37,7 @@
     "allow-complete-dot-oauth-callback",
     "allow-logout-dot-account",
     "allow-start-gemini-browser-login",
+    "allow-open-gemini-webview-login",
     "allow-cancel-gemini-browser-login",
     "allow-send-xiaodou-sms-code",
     "allow-login-xiaodou-sms-code",
@@ -157,6 +158,7 @@
     "allow-poll-wechat-ilink-qr-login",
     "allow-fetch-openai-models",
     "allow-check-desktop-control-permissions",
+    "allow-get-desktop-queue-status",
     "allow-open-desktop-permission-settings",
     "allow-update-computer-use-settings",
     "allow-stop-desktop-control",
@@ -167,6 +169,11 @@
     "allow-delete-mcp-server",
     "allow-test-mcp-server",
     "allow-pick-local-attachment-files",
-    "allow-stop-group-relay"
+    "allow-stop-group-relay",
+    "allow-record-telemetry-feature",
+    "allow-record-client-diagnostic-log",
+    "allow-build-diagnostic-preview",
+    "allow-export-diagnostic-bundle",
+    "allow-submit-diagnostic-report"
   ]
 }

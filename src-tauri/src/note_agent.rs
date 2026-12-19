@@ -12,7 +12,7 @@ pub struct ParsedNoteAction {
   pub pinned: Option<bool>,
 }
 
-pub fn build_note_index_prompt(notes: &[NoteRecord]) -> String {
+pub fn build_note_index_prompt(notes: &[NoteRecord], indonesian: bool) -> String {
   let mut sorted: Vec<&NoteRecord> = notes.iter().collect();
   sorted.sort_by(|a, b| {
     b.pinned
@@ -22,7 +22,7 @@ pub fn build_note_index_prompt(notes: &[NoteRecord]) -> String {
 
   let mut lines = Vec::new();
   if sorted.is_empty() {
-    lines.push("（当前笔记本为空）".to_string());
+    lines.push(if indonesian { "(Buku catatan saat ini kosong)".to_string() } else { "(The notebook is currently empty)".to_string() });
   } else {
     for note in sorted.into_iter().take(30) {
       let tags_str = if note.tags.is_empty() {
@@ -47,16 +47,23 @@ pub fn build_note_index_prompt(notes: &[NoteRecord]) -> String {
       let snippet: String = flat.chars().take(60).collect();
       let pin_mark = if note.pinned { "★ " } else { "" };
       lines.push(format!(
-        "- [id:{}] {}{}{} | 摘要：{}",
+        if indonesian { "- [id:{}] {}{}{} | Ringkasan: {}" } else { "- [id:{}] {}{}{} | Summary: {}" },
         note.id, pin_mark, note.title, tags_str, snippet
       ));
     }
   }
 
-  format!(
-    "[全局笔记本目录]\n{}\n\n[笔记本读写协议]\n当且仅当用户明确要求读取、记录、整理、修改或删除笔记，或需要把重要结论沉淀到笔记本时，可在回复中附带 ```note_action 代码块（普通问答不要随意修改笔记）：\n- 新建：{{\"action\":\"create\",\"title\":\"标题\",\"content\":\"Markdown正文\",\"tags\":[\"标签\"],\"pinned\":false}}\n- 追加：{{\"action\":\"append\",\"noteId\":\"笔记ID\",\"title\":\"或按标题匹配\",\"content\":\"追加内容\"}}\n- 改写（需用户确认）：{{\"action\":\"replace\",\"noteId\":\"笔记ID\",\"title\":\"可选新标题\",\"content\":\"完整新正文\",\"tags\":[\"可选\"]}}\n- 删除（需用户确认）：{{\"action\":\"delete\",\"noteId\":\"笔记ID\",\"title\":\"或按标题匹配\"}}\n- 读取全文（系统会自动把全文回喂给你继续作答）：{{\"action\":\"read\",\"noteId\":\"笔记ID\",\"title\":\"或按标题匹配\"}}\n支持单对象、JSON 数组或 {{\"actions\":[...]}}，单次回复最多执行 5 个动作。",
-    lines.join("\n")
-  )
+  if indonesian {
+    format!(
+      "[Katalog buku catatan global]\n{}\n\n[Protokol baca/tulis catatan]\nHanya jika pengguna secara eksplisit meminta membaca, mencatat, merapikan, mengubah, atau menghapus catatan, atau kesimpulan penting perlu disimpan ke buku catatan, sertakan blok kode ```note_action dalam balasan (jangan mengubah catatan pada tanya-jawab biasa):\n- Buat baru: {{\"action\":\"create\",\"title\":\"Judul\",\"content\":\"Isi Markdown\",\"tags\":[\"label\"],\"pinned\":false}}\n- Tambahkan: {{\"action\":\"append\",\"noteId\":\"ID catatan\",\"title\":\"atau cocokkan judul\",\"content\":\"Isi tambahan\"}}\n- Tulis ulang (perlu konfirmasi pengguna): {{\"action\":\"replace\",\"noteId\":\"ID catatan\",\"title\":\"Judul baru opsional\",\"content\":\"Isi lengkap baru\",\"tags\":[\"opsional\"]}}\n- Hapus (perlu konfirmasi pengguna): {{\"action\":\"delete\",\"noteId\":\"ID catatan\",\"title\":\"atau cocokkan judul\"}}\n- Baca isi lengkap (sistem otomatis mengirim isi lengkap kembali agar kamu melanjutkan jawaban): {{\"action\":\"read\",\"noteId\":\"ID catatan\",\"title\":\"atau cocokkan judul\"}}\nMendukung satu objek, array JSON, atau {{\"actions\":[...]}}; maksimal 5 aksi per balasan.",
+      lines.join("\n")
+    )
+  } else {
+    format!(
+      "[Global notebook catalog]\n{}\n\n[Notebook read/write protocol]\nOnly when the user explicitly asks to read, record, organize, edit, or delete notes, or an important conclusion should be saved to the notebook, include a ```note_action code block in the reply (do not modify notes during ordinary Q&A):\n- Create: {{\"action\":\"create\",\"title\":\"Title\",\"content\":\"Markdown body\",\"tags\":[\"tag\"],\"pinned\":false}}\n- Append: {{\"action\":\"append\",\"noteId\":\"Note ID\",\"title\":\"or match by title\",\"content\":\"Appended content\"}}\n- Replace (needs user confirmation): {{\"action\":\"replace\",\"noteId\":\"Note ID\",\"title\":\"Optional new title\",\"content\":\"Full new body\",\"tags\":[\"optional\"]}}\n- Delete (needs user confirmation): {{\"action\":\"delete\",\"noteId\":\"Note ID\",\"title\":\"or match by title\"}}\n- Read full text (the system automatically feeds the full text back so you can continue answering): {{\"action\":\"read\",\"noteId\":\"Note ID\",\"title\":\"or match by title\"}}\nSupports a single object, a JSON array, or {{\"actions\":[...]}}; at most 5 actions per reply.",
+      lines.join("\n")
+    )
+  }
 }
 
 fn parse_action_kind(raw: &str) -> Option<AiNoteActionKind> {
@@ -259,12 +266,13 @@ pub fn resolve_target_note<'a>(
 pub fn build_read_followup_prompt(
   original_user_msg: &str,
   read_results: &[(String, String, String)],
+  indonesian: bool,
 ) -> String {
   let mut notes_sections = Vec::with_capacity(read_results.len());
   for (nid, title, content) in read_results.iter().take(2) {
     let trimmed = if content.chars().count() > 8000 {
       let cut: String = content.chars().take(8000).collect();
-      format!("{cut}\n…（正文过长已截断）")
+      if indonesian { format!("{cut}\n…(isi terlalu panjang, dipotong)") } else { format!("{cut}\n…(content too long, truncated)") }
     } else {
       content.clone()
     };
@@ -273,16 +281,24 @@ pub fn build_read_followup_prompt(
 
   let question = original_user_msg.trim();
   let q_part = if question.is_empty() {
-    "（见上文对话）".to_string()
+    if indonesian { "(lihat percakapan di atas)".to_string() } else { "(see the conversation above)".to_string() }
   } else {
     question.to_string()
   };
 
-  format!(
-    "[系统回传：已为你读取以下笔记全文]\n{}\n\n[用户原问题]\n{}\n\n请基于以上笔记全文直接给出最终答复；如用户要求修改或保存内容，可按协议输出 create/append/replace/delete，不要再重复 read 同一篇笔记。",
-    notes_sections.join("\n\n---\n\n"),
-    q_part
-  )
+  if indonesian {
+    format!(
+      "[Sistem: isi lengkap catatan berikut sudah dibaca untukmu]\n{}\n\n[Pertanyaan asli pengguna]\n{}\n\nBerikan jawaban akhir langsung berdasarkan isi catatan di atas; jika pengguna meminta mengubah atau menyimpan isi, keluarkan create/append/replace/delete sesuai protokol, dan jangan membaca catatan yang sama lagi.",
+      notes_sections.join("\n\n---\n\n"),
+      q_part
+    )
+  } else {
+    format!(
+      "[System: the following notes were read in full for you]\n{}\n\n[Original user question]\n{}\n\nGive the final answer directly based on the notes above; if the user asks to edit or save content, output create/append/replace/delete per protocol, and do not read the same note again.",
+      notes_sections.join("\n\n---\n\n"),
+      q_part
+    )
+  }
 }
 
 #[cfg(test)]
@@ -304,15 +320,15 @@ mod tests {
 
   #[test]
   fn build_index_empty_and_non_empty() {
-    let empty = build_note_index_prompt(&[]);
-    assert!(empty.contains("（当前笔记本为空）"));
+    let empty = build_note_index_prompt(&[], true);
+    assert!(empty.contains("(Buku catatan saat ini kosong)"));
     assert!(empty.contains("```note_action"));
 
     let notes = vec![
       sample_note("11111111-aaaa-bbbb-cccc-000000000001", "普通笔记", "普通正文", false, 300),
       sample_note("22222222-aaaa-bbbb-cccc-000000000002", "置顶笔记", "置顶内容\n第二行", true, 200),
     ];
-    let idx = build_note_index_prompt(&notes);
+    let idx = build_note_index_prompt(&notes, true);
     let pin_pos = idx.find("置顶笔记").unwrap();
     let norm_pos = idx.find("普通笔记").unwrap();
     assert!(pin_pos < norm_pos);

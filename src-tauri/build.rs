@@ -29,6 +29,7 @@ const APP_COMMANDS: &[&str] = &[
   "complete_dot_oauth_callback",
   "logout_dot_account",
   "start_gemini_browser_login",
+  "open_gemini_webview_login",
   "cancel_gemini_browser_login",
   "send_xiaodou_sms_code",
   "login_xiaodou_sms_code",
@@ -149,6 +150,7 @@ const APP_COMMANDS: &[&str] = &[
   "poll_wechat_ilink_qr_login",
   "fetch_openai_models",
   "check_desktop_control_permissions",
+  "get_desktop_queue_status",
   "open_desktop_permission_settings",
   "update_computer_use_settings",
   "stop_desktop_control",
@@ -160,6 +162,11 @@ const APP_COMMANDS: &[&str] = &[
   "test_mcp_server",
   "pick_local_attachment_files",
   "stop_group_relay",
+  "record_telemetry_feature",
+  "record_client_diagnostic_log",
+  "build_diagnostic_preview",
+  "export_diagnostic_bundle",
+  "submit_diagnostic_report",
 ];
 
 fn inject_local_build_env() {

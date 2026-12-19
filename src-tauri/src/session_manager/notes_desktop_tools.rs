@@ -654,7 +654,7 @@ impl SessionManager {
       let followup = if read_payloads.is_empty() {
         None
       } else {
-        Some(note_agent::build_read_followup_prompt(orig_user_msg, &read_payloads))
+        Some(note_agent::build_read_followup_prompt(orig_user_msg, &read_payloads, self.ui_indonesian()))
       };
       (Some(Self::snapshot_from_locked(&locked)), followup)
     };
@@ -706,7 +706,7 @@ impl SessionManager {
       let followup = if read_payloads.is_empty() {
         None
       } else {
-        Some(note_agent::build_read_followup_prompt(orig_user_msg, &read_payloads))
+        Some(note_agent::build_read_followup_prompt(orig_user_msg, &read_payloads, self.ui_indonesian()))
       };
       (Some(Self::snapshot_from_locked(&locked)), followup)
     };
@@ -1746,7 +1746,7 @@ impl SessionManager {
       Self::build_context_desktop_prompt(&locked).unwrap_or_default()
     };
     let effective_followup = if key.provider_id.is_muse() || crate::storage::is_local_brain_channel_key(&key) {
-      Self::build_muse_direct_prompt(&prep.3, &followup_prompt).unwrap_or(followup_prompt)
+      Self::build_muse_direct_prompt(&prep.3, &followup_prompt, self.ui_indonesian()).unwrap_or(followup_prompt)
     } else {
       followup_prompt
     };

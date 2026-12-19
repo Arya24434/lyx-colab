@@ -1205,6 +1205,10 @@ impl SessionManager {
           if m.role == "user" {
             let is_custom_tag = clean_text.starts_with("[角色设定]")
               || clean_text.starts_with("[角色设定：")
+              || clean_text.starts_with("[Pengaturan peran]")
+              || clean_text.starts_with("[Pengaturan peran:")
+              || clean_text.starts_with("[Role setting]")
+              || clean_text.starts_with("[Role setting:")
               || other_topic_remote_ids.contains(&m.id);
             skip_custom_role_reply = is_custom_tag;
             if is_custom_tag {
@@ -1785,19 +1789,32 @@ impl SessionManager {
   pub(super) fn format_cue_role_prompt(
     prof: &crate::storage::CueAgentProfile,
     content: &str,
+    indonesian: bool,
   ) -> Option<String> {
     let rp = prof.role_prompt.as_deref().map(str::trim).unwrap_or("");
+    let (role_heading, user_heading) = if indonesian {
+      ("Pengaturan peran", "Pesan pengguna")
+    } else {
+      ("Role setting", "User message")
+    };
     if prof.is_custom {
       if rp.is_empty() {
-        Some(format!(
-          "[角色设定：{}]\n请严格以「{}」身份独立回答以下消息。\n\n[用户消息]\n{content}",
-          prof.name, prof.name
-        ))
+        Some(if indonesian {
+          format!(
+            "[{role_heading}: {}]\nJawab pesan berikut secara mandiri, tetap sebagai \"{}\".\n\n[{user_heading}]\n{content}",
+            prof.name, prof.name
+          )
+        } else {
+          format!(
+            "[{role_heading}: {}]\nAnswer the following message independently, staying in character as \"{}\".\n\n[{user_heading}]\n{content}",
+            prof.name, prof.name
+          )
+        })
       } else {
-        Some(format!("[角色设定：{}]\n{rp}\n\n[用户消息]\n{content}", prof.name))
+        Some(format!("[{role_heading}: {}]\n{rp}\n\n[{user_heading}]\n{content}", prof.name))
       }
     } else if !rp.is_empty() {
-      Some(format!("[角色设定]\n{rp}\n\n[用户消息]\n{content}"))
+      Some(format!("[{role_heading}]\n{rp}\n\n[{user_heading}]\n{content}"))
     } else {
       None
     }

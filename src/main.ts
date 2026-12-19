@@ -7972,6 +7972,10 @@ async function setModal(
     document.querySelector<HTMLInputElement>("#modal-shortcut-input")?.focus();
   } else if (next.kind === "remove" || next.kind === "delete-group") {
     document.querySelector<HTMLButtonElement>("#modal-confirm-btn")?.focus();
+  } else if (next.kind === "update") {
+    document
+      .querySelector<HTMLButtonElement>("#update-install-btn, #update-recheck-btn")
+      ?.focus();
   } else if (next.kind === "provider-manager" || next.kind === "saluran") {
     // No input to land on: focus the safe close action so keyboard
     // focus starts inside the modal (highlighted), not on <body>
@@ -10865,12 +10869,12 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             ${fieldsHtml}
             <div class="skill-editor-actions">
               ${eModal.editingId ? `<button id="ext-agent-cancel-edit-btn" class="mini-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消编辑")}</button>` : ""}
-              <button id="ext-agent-save-btn" class="mini-btn primary-text" type="button" ${saving ? "disabled" : ""}>${saving ? t("保存中...") : eModal.editingId ? t("更新成员") : t("+ 保存成员")}</button>
+              <button id="ext-agent-save-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${saving ? t("保存中...") : eModal.editingId ? t("更新成员") : t("+ 保存成员")}</button>
             </div>
           </div>
           ${eModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(eModal.error))}</div>` : ""}
           <div class="modal-footer">
-            <button id="modal-cancel-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${tHtml("完成")}</button>
+            <button id="modal-cancel-btn" class="btn" type="button" ${saving ? "disabled" : ""}>${tHtml("完成")}</button>
           </div>
         </div>
       </div>
@@ -23607,15 +23611,33 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     rerenderPreservingScroll();
   });
 
-  document.querySelector("#check-update-btn")?.addEventListener("click", async () => {
-    if (modal.kind !== "none") return;
+  // Shared update entry: topbar chip / mobile cell (#check-update-btn)
+  // and Settings footer (#settings-update-btn). The Settings button was
+  // rendered without any handler, so on desktop — where auto-check is
+  // off and the topbar chip only appears after a successful check —
+  // there was no working road to the updater at all (Arya, 2026-12-20).
+  const openUpdateModal = async () => {
     await setModal({ kind: "update" });
     const stale =
       !updateState.result ||
       (!updateState.result.hasUpdate && Date.now() - updateState.lastCheckedAt > 5 * 60 * 1000);
     if (stale && !updateState.checking && !updateState.installing) {
       await runCheckForUpdates(false);
+      // The check re-renders the modal; land focus on the primary
+      // action again instead of dropping it to <body>.
+      if (modal.kind === "update") {
+        document
+          .querySelector<HTMLButtonElement>("#update-install-btn, #update-recheck-btn")
+          ?.focus();
+      }
     }
+  };
+  document.querySelector("#check-update-btn")?.addEventListener("click", async () => {
+    if (modal.kind !== "none") return;
+    await openUpdateModal();
+  });
+  document.querySelector("#settings-update-btn")?.addEventListener("click", async () => {
+    await openUpdateModal();
   });
 
   document.querySelector("#update-recheck-btn")?.addEventListener("click", async () => {
@@ -26459,8 +26481,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       });
     });
 
-  document.querySelector("#ext-agent-save-btn")?.addEventListener("click", async () => {
-    if (modal.kind !== "external-agents" || modal.saving) return;
+  // Save is the real action in this modal; the big footer "Done" used
+  // to be a plain close that silently discarded an unsaved draft
+  // (Arya, 2026-12-20: picked a Gemini model, clicked Done, nothing
+  // saved). Done now saves a meaningful draft first, then closes;
+  // Save is the primary button and Done is secondary.
+  const saveExternalAgentDraft = async (): Promise<boolean> => {
+    if (modal.kind !== "external-agents" || modal.saving) return false;
     const currentModal = modal;
     if (
       currentModal.apiKeyGuide &&
@@ -26471,7 +26498,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         "API key masih kosong: ambil key dari halaman resmi pada panduan di atas, lalu tempel di kolom API Key."
       );
       render();
-      return;
+      return false;
     }
     currentModal.saving = true;
     currentModal.error = undefined;
@@ -26494,13 +26521,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const args = currentModal.argsDraft.trim()
         ? currentModal.argsDraft.trim().split(/\s+/)
         : [];
+      // Google's model list returns ids like "models/gemini-...";
+      // the chat endpoint wants the bare model name.
+      const modelName = currentModal.modelDraft.trim().replace(/^models\//, "");
+      const savedName = currentModal.nameDraft.trim();
       const saved = await callCommand("upsert_external_agent", {
         id: currentModal.editingId,
         kind: currentModal.formKind,
-        name: currentModal.nameDraft.trim(),
+        name: savedName,
         baseUrl: currentModal.baseUrlDraft.trim(),
         apiKey: currentModal.apiKeyDraft.trim(),
-        model: currentModal.modelDraft.trim(),
+        model: modelName,
         command: currentModal.commandDraft.trim(),
         args,
         workdir: currentModal.workdirDraft.trim() || null,
@@ -26522,14 +26553,24 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         currentModal.enableComputerUseDraft = false;
         currentModal.fetchedModels = [];
         currentModal.apiKeyGuide = undefined;
+        showInlineNotice(t("{0} tersimpan", savedName || modelName));
+        return true;
       }
+      return false;
     } catch (err) {
       if (modal === currentModal) {
         currentModal.error = err instanceof Error ? err.message : String(err);
       }
+      return false;
     } finally {
       currentModal.saving = false;
       render();
+    }
+  };
+
+  document.querySelector("#ext-agent-save-btn")?.addEventListener("click", async () => {
+    if (await saveExternalAgentDraft()) {
+      document.querySelector<HTMLButtonElement>("#modal-cancel-btn")?.focus();
     }
   });
 
@@ -26590,6 +26631,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   const handleCloseModalClick = async () => {
     if (isModalCloseBlocked(modal)) return;
+    // External-agents "Done" must not silently discard a meaningful
+    // unsaved draft (key/command entered, or an edit session): save
+    // first, close only on success, stay open with the error shown.
+    if (modal.kind === "external-agents") {
+      const hasUnsavedDraft =
+        modal.editingId != null ||
+        (modal.formKind === "openai_api"
+          ? Boolean(modal.apiKeyDraft.trim())
+          : Boolean(modal.commandDraft.trim()));
+      if (hasUnsavedDraft && !(await saveExternalAgentDraft())) return;
+    }
     await closeCurrentModal();
   };
   document.querySelector("#modal-cancel-btn")?.addEventListener("click", handleCloseModalClick);

@@ -1826,7 +1826,7 @@ impl SessionManager {
         return Err("单条群聊消息不能超过 60000 字".to_string());
       }
       let effective_raw_content = if trimmed.is_empty() {
-        "请查看并处理我上传的附件。".to_string()
+        if self.ui_indonesian() { "Lihat dan proses lampiran yang saya unggah.".to_string() } else { "Please look at and process the attachment I uploaded.".to_string() }
       } else {
         trimmed.clone()
       };
@@ -1962,12 +1962,24 @@ impl SessionManager {
         let tpl_step0_hint = active_template.as_ref().and_then(|tpl| {
           let st = tpl.steps.first()?;
           let mut parts = Vec::new();
-          parts.push(format!("按接力模板「{}」第 1/{} 步执行", tpl.name, tpl.steps.len()));
+          parts.push(if self.ui_indonesian() {
+            format!("Jalankan langkah 1/{} dari templat estafet \"{}\"", tpl.steps.len(), tpl.name)
+          } else {
+            format!("Execute step 1/{} of relay template \"{}\"", tpl.steps.len(), tpl.name)
+          });
           if !st.stage_prompt.trim().is_empty() {
-            parts.push(format!("要求：{}", st.stage_prompt.trim()));
+            parts.push(if self.ui_indonesian() {
+              format!("Ketentuan: {}", st.stage_prompt.trim())
+            } else {
+              format!("Requirements: {}", st.stage_prompt.trim())
+            });
           }
           if !st.expected_deliverable.trim().is_empty() {
-            parts.push(format!("期望交付物：{}", st.expected_deliverable.trim()));
+            parts.push(if self.ui_indonesian() {
+            format!("Hasil yang diharapkan: {}", st.expected_deliverable.trim())
+          } else {
+            format!("Expected deliverable: {}", st.expected_deliverable.trim())
+          });
           }
           Some(parts.join("\n"))
         });
@@ -1984,7 +1996,11 @@ impl SessionManager {
           } else if starts_commander {
             Some("指挥拆解".to_string())
           } else if let Some(ref tpl) = active_template {
-            Some(format!("模板·{} 1/{}", tpl.name, tpl.steps.len()))
+            Some(if self.ui_indonesian() {
+              format!("Templat·{} 1/{}", tpl.name, tpl.steps.len())
+            } else {
+              format!("Template·{} 1/{}", tpl.name, tpl.steps.len())
+            })
           } else {
             None
           };
@@ -2798,7 +2814,7 @@ impl SessionManager {
             .filter(|message| message.targets.contains(&member_key))
             .ok_or_else(|| "找不到对应的原始提问消息，请重新发送".to_string())?;
           let prompt = if parent.content.trim().is_empty() {
-            "请查看并处理我上传的附件。"
+            if self.ui_indonesian() { "Lihat dan proses lampiran yang saya unggah." } else { "Please look at and process the attachment I uploaded." }
           } else {
             &parent.content
           };
@@ -2823,7 +2839,7 @@ impl SessionManager {
             completed.push((earlier.sender_name.clone(), text));
           }
           let (instruction, fallback, attachment) =
-            Self::build_group_review_stage(&member_key, stage_label, &completed);
+            Self::build_group_review_stage(&member_key, stage_label, &completed, self.ui_indonesian());
           task.instruction = Some(instruction);
           task.fallback_instruction = fallback;
           task.attachment = attachment;
@@ -2840,7 +2856,7 @@ impl SessionManager {
           }
           let results = Self::commander_worker_results(group, &task.user_msg_id, hop_depth)?;
           task.instruction = Some(crate::group_orchestrator::build_commander_synthesis_instruction(
-            hop_depth, hop_depth, &task.prompt, &results, member_key.provider_id.is_hark(),
+            hop_depth, hop_depth, &task.prompt, &results, member_key.provider_id.is_hark(), self.ui_indonesian(),
           ));
           task.await_dispatch = false;
           task.commander_round_limit = Some(hop_depth);
@@ -3912,6 +3928,11 @@ impl SessionManager {
       .collect();
 
     let is_hark = member_key.provider_id.is_hark();
+    // External API/CLI members get prompt scaffolding in the UI language
+    // (id/en). WebView members keep the legacy Chinese protocol markers
+    // that webview echo-stripping scripts recognize.
+    let ext_member = member_key.provider_id.is_external();
+    let indonesian = self.ui_indonesian();
     let stripped_question = Self::strip_routing_mentions(raw_user_content, &member_pairs);
     let clean_question = {
       #[cfg_attr(not(desktop), allow(unused_mut))]
@@ -3985,7 +4006,7 @@ impl SessionManager {
       && group.workflow_mode == GroupWorkflowMode::Parallel
       && stage_clean.is_none();
     let note_section = if locked.store.settings.ai_note_access_enabled {
-      Some(note_agent::build_note_index_prompt(&locked.store.notes))
+      Some(note_agent::build_note_index_prompt(&locked.store.notes, self.ui_indonesian()))
     } else {
       None
     };
@@ -4023,7 +4044,11 @@ impl SessionManager {
         Self::sanitize_history_assistant_text_with_limit(&qm.content, 2000)
       }?;
       let speaker = if qm.role == "user" {
-        "用户".to_string()
+        if ext_member {
+          if indonesian { "Pengguna".to_string() } else { "User".to_string() }
+        } else {
+          "用户".to_string()
+        }
       } else {
         let raw_speaker = qm
           .sender
@@ -4032,7 +4057,13 @@ impl SessionManager {
           .unwrap_or_else(|| qm.sender_name.clone());
         Self::format_safe_speaker_label(&raw_speaker, qm.sender.as_ref())
       };
-      Some(if is_hark {
+      Some(if ext_member {
+        if indonesian {
+          format!("[Pesan yang dikutip ({speaker})]\n{text}")
+        } else {
+          format!("[Quoted message ({speaker})]\n{text}")
+        }
+      } else if is_hark {
         format!("引用内容（{speaker}）：\n{text}")
       } else {
         format!("[引用消息（{speaker}）]\n{text}")
@@ -4084,7 +4115,13 @@ impl SessionManager {
           if let Some(full_text) = Self::sanitize_history_assistant_text_with_limit(&latest.content, 2000) {
             seen_speakers.insert(base_mk);
             mentioned_msg_ids.insert(latest.id.clone());
-            mentioned_blocks.push(if is_hark {
+            mentioned_blocks.push(if ext_member {
+              if indonesian {
+                format!("[Balasan terbaru dari anggota yang disebut: {safe_alias}]\n{full_text}")
+              } else {
+                format!("[Latest reply from mentioned member: {safe_alias}]\n{full_text}")
+              }
+            } else if is_hark {
               format!("{safe_alias} 刚才的回复：\n{full_text}")
             } else {
               format!("[提及成员「{safe_alias}」的最近回复]\n{full_text}")
@@ -4145,10 +4182,17 @@ impl SessionManager {
           sys_sections.push(format!("请侧重从「{role}」视角回答。"));
         }
         if let Some(wn) = my_work_note {
-          sys_sections.push(format!("[个人长期工作笔记]\n{wn}"));
+          sys_sections.push(if ext_member {
+          if indonesian { format!("[Catatan kerja jangka panjang pribadi]\n{wn}") } else { format!("[Personal long-term work notes]\n{wn}") }
+        } else {
+          format!("[个人长期工作笔记]\n{wn}")
+        });
         }
         if let Some(ref cue_rp) = cue_agent_role_prompt {
-          sys_sections.push(format!("[角色设定]\n{cue_rp}"));
+          sys_sections.push(format!(
+            "[{}]\n{cue_rp}",
+            if indonesian { "Pengaturan peran" } else { "Role setting" }
+          ));
         }
         if has_shared_ctx {
           let ctx_snip = if is_hark {
@@ -4262,7 +4306,7 @@ impl SessionManager {
             if snip.is_empty() {
               None
             } else {
-              Some((&m.id, format!("- 提问: {snip}")))
+              Some((&m.id, if ext_member { if indonesian { format!("- Pertanyaan: {snip}") } else { format!("- Question: {snip}") } } else { format!("- 提问: {snip}") }))
             }
           } else {
             let snip = Self::sanitize_history_assistant_text_with_limit(&m.content, 400)?;
@@ -4313,10 +4357,19 @@ impl SessionManager {
       group.workflow_mode == GroupWorkflowMode::Commander && stage_clean.is_some();
 
     let mut sys_sections: Vec<String> = Vec::new();
+    if ext_member {
+      sys_sections.push(self.reply_language_directive().to_string());
+    }
     if needs_full_sync {
       if let Some(role) = my_role {
         if is_commander_stage && is_hark {
           sys_sections.push(format!("请侧重从「{role}」视角处理。"));
+        } else if ext_member {
+          sys_sections.push(if indonesian {
+            format!("[Sudut pandang jawaban]\nUtamakan analisis dan jawaban dari sudut pandang \"{role}\".")
+          } else {
+            format!("[Answer perspective]\nFocus your analysis and answer from the \"{role}\" perspective.")
+          });
         } else {
           sys_sections.push(format!(
             "[回答视角偏好]\n请重点从「{role}」视角进行分析与解答。"
@@ -4324,10 +4377,17 @@ impl SessionManager {
         }
       }
       if let Some(wn) = my_work_note {
-        sys_sections.push(format!("[个人长期工作笔记]\n{wn}"));
+        sys_sections.push(if ext_member {
+          if indonesian { format!("[Catatan kerja jangka panjang pribadi]\n{wn}") } else { format!("[Personal long-term work notes]\n{wn}") }
+        } else {
+          format!("[个人长期工作笔记]\n{wn}")
+        });
       }
       if let Some(ref cue_rp) = cue_agent_role_prompt {
-        sys_sections.push(format!("[角色设定]\n{cue_rp}"));
+        sys_sections.push(format!(
+            "[{}]\n{cue_rp}",
+            if indonesian { "Pengaturan peran" } else { "Role setting" }
+          ));
       }
       if has_shared_ctx {
         let ctx_snip = if is_hark {
@@ -4335,7 +4395,13 @@ impl SessionManager {
         } else {
           Self::sanitize_shared_context_for_prompt(&group.shared_context)
         };
-        if is_commander_stage && is_hark {
+        if ext_member {
+          sys_sections.push(if indonesian {
+            format!("[Materi latar]\n{ctx_snip}")
+          } else {
+            format!("[Background material]\n{ctx_snip}")
+          });
+        } else if is_commander_stage && is_hark {
           sys_sections.push(format!("参考背景：\n{ctx_snip}"));
         } else {
           sys_sections.push(format!("[背景资料]\n{ctx_snip}"));
@@ -4344,7 +4410,13 @@ impl SessionManager {
       if !enabled_skills.is_empty() {
         let skill_lines = format_skill_lines(4000);
         if !skill_lines.is_empty() {
-          if is_commander_stage && is_hark {
+          if ext_member {
+            sys_sections.push(if indonesian {
+              format!("[Ketentuan keluaran]\n{}", skill_lines.join("\n"))
+            } else {
+              format!("[Output requirements]\n{}", skill_lines.join("\n"))
+            });
+          } else if is_commander_stage && is_hark {
             sys_sections.push(format!("输出要求：\n{}", skill_lines.join("\n")));
           } else {
             sys_sections.push(format!("[输出规范]\n{}", skill_lines.join("\n")));
@@ -4352,12 +4424,24 @@ impl SessionManager {
         }
       }
     } else if has_shared_ctx || !enabled_skills.is_empty() || my_role.is_some() || my_work_note.is_some() {
-      sys_sections.push("（请继续遵循本会话已提供的背景资料与输出规范）".to_string());
+      sys_sections.push(if ext_member {
+        if indonesian {
+          "(Terus ikuti materi latar dan ketentuan keluaran yang sudah diberikan dalam percakapan ini)".to_string()
+        } else {
+          "(Keep following the background material and output requirements already provided in this conversation)".to_string()
+        }
+      } else {
+        "（请继续遵循本会话已提供的背景资料与输出规范）".to_string()
+      });
     }
 
     if !is_commander_stage {
       if let Some(stage_inst) = stage_clean {
-        sys_sections.push(format!("[阶段要求]\n{stage_inst}"));
+        sys_sections.push(if ext_member {
+          if indonesian { format!("[Ketentuan tahap]\n{stage_inst}") } else { format!("[Stage requirements]\n{stage_inst}") }
+        } else {
+          format!("[阶段要求]\n{stage_inst}")
+        });
       }
     }
     let include_note_section = !is_commander_stage || !(is_hark || hop_depth == 0);
@@ -4386,7 +4470,13 @@ impl SessionManager {
           })
           .collect::<Vec<_>>()
           .join("\n");
-        if is_commander_stage && is_hark {
+        if ext_member {
+          user_sections.push(if indonesian {
+            format!("[Ringkasan percakapan sebelumnya]\n{history}")
+          } else {
+            format!("[Earlier conversation summary]\n{history}")
+          });
+        } else if is_commander_stage && is_hark {
           user_sections.push(format!("此前讨论背景：\n{history}"));
         } else if is_hark {
           user_sections.push(format!("此前讨论参考：\n{history}"));
@@ -4412,10 +4502,32 @@ impl SessionManager {
         .collect::<Vec<_>>()
         .join("、");
       if !other_names.is_empty() {
-        let instruction = format!(
-          "如需接力或退回修改给其他成员，请在回答末尾原样附上完整 @标记（可选：{other_names}，同名成员需保留括号后缀）；若完成或交接且有产出文件/截图/链接，请另起一行标注 `交付物: 路径或链接`；重要：若仅为确认收到、等待结果或无新产出/新动作，严禁 @ 对方，也不要写「请回复@我」。"
-        );
-        user_sections.push(if is_hark { instruction } else { format!("[接力标记说明]\n{instruction}") });
+        let instruction = if ext_member {
+          if indonesian {
+            format!(
+              "Jika perlu meneruskan atau mengembalikan revisi ke anggota lain, sertakan penanda @ lengkap persis seperti aslinya di akhir jawaban (pilihan: {other_names}; anggota bernama sama harus mempertahankan akhiran dalam kurung). Jika selesai atau serah terima dan ada berkas/tangkapan layar/tautan hasil, tulis di baris baru dengan penanda persis `交付物: 路径或链接`. Penting: jika hanya mengonfirmasi penerimaan, menunggu hasil, atau tidak ada hasil/aksi baru, jangan @ siapa pun."
+            )
+          } else {
+            format!(
+              "To hand off or return revisions to another member, append the complete @ marker exactly as-is at the end of your answer (options: {other_names}; same-name members must keep their parenthesized suffix). If finished or handing over with a produced file/screenshot/link, put it on its own line with the exact marker `交付物: 路径或链接`. Important: if only acknowledging receipt, waiting for results, or with no new output/action, do not @ anyone."
+            )
+          }
+        } else {
+          format!(
+            "如需接力或退回修改给其他成员，请在回答末尾原样附上完整 @标记（可选：{other_names}，同名成员需保留括号后缀）；若完成或交接且有产出文件/截图/链接，请另起一行标注 `交付物: 路径或链接`；重要：若仅为确认收到、等待结果或无新产出/新动作，严禁 @ 对方，也不要写「请回复@我」。"
+          )
+        };
+        user_sections.push(if ext_member {
+          if indonesian {
+            format!("[Penjelasan penanda estafet]\n{instruction}")
+          } else {
+            format!("[Relay marker instructions]\n{instruction}")
+          }
+        } else if is_hark {
+          instruction
+        } else {
+          format!("[接力标记说明]\n{instruction}")
+        });
       }
     }
 
@@ -4434,10 +4546,24 @@ impl SessionManager {
         ));
       }
 
-      user_sections.push(format!(
-        "[当前问题]\n{}\n（请直接回答「当前问题」，不要复述上方方括号标题）",
-        clean_question
-      ));
+      user_sections.push(if ext_member {
+        if indonesian {
+          format!(
+            "[Pertanyaan saat ini]\n{}\n(Jawab langsung pertanyaan saat ini; jangan ulangi judul dalam kurung siku di atas)",
+            clean_question
+          )
+        } else {
+          format!(
+            "[Current question]\n{}\n(Answer the current question directly; do not repeat the bracketed headings above)",
+            clean_question
+          )
+        }
+      } else {
+        format!(
+          "[当前问题]\n{}\n（请直接回答「当前问题」，不要复述上方方括号标题）",
+          clean_question
+        )
+      });
     }
 
       let system_section = sys_sections.join("\n\n");

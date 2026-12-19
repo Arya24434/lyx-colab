@@ -675,7 +675,7 @@ impl SessionManager {
     if lines.is_empty() {
       None
     } else {
-      Some(format!("[本地附件文件路径]\n{}", lines.join("\n")))
+      Some(format!("[Local attachment file paths]\n{}", lines.join("\n")))
     }
   }
 

@@ -154,7 +154,11 @@ impl SessionManager {
             ExternalAgentKind::OpenaiApi => {
               crate::group_transport::execute_openai_api_turn(
                 &ext,
-                "你是帮助用户分析当前网页并规划下一步操作的助手，请直接清晰回复。",
+                if self.ui_indonesian() {
+                  "Kamu adalah asisten yang membantu pengguna menganalisis halaman web saat ini dan merencanakan langkah berikutnya. Jawab langsung dan jelas. Balas dalam bahasa yang sama dengan pesan pengguna; jika tidak jelas, gunakan Bahasa Indonesia."
+                } else {
+                  "You are an assistant helping the user analyze the current web page and plan next steps. Answer directly and clearly. Reply in the same language as the user's message; if unclear, use English."
+                },
                 prompt,
                 |partial| {
                   if let Some(ref tx) = progress_tx {
@@ -278,7 +282,7 @@ impl SessionManager {
           let _cue_guard = self.acquire_cue_ws_turn(&key.uuid).await;
           let cue_prompt = active_cue_agent
             .as_ref()
-            .and_then(|prof| Self::format_cue_role_prompt(prof, prompt))
+            .and_then(|prof| Self::format_cue_role_prompt(prof, prompt, self.ui_indonesian()))
             .unwrap_or_else(|| prompt.to_string());
           crate::protocol_cue::send_and_stream_reply(
             proxy_url.as_ref(),
@@ -1086,7 +1090,7 @@ impl SessionManager {
     if !locked.store.settings.ai_note_access_enabled {
       return None;
     }
-    Some(note_agent::build_note_index_prompt(&locked.store.notes))
+    Some(note_agent::build_note_index_prompt(&locked.store.notes, self.ui_indonesian()))
   }
 
   #[cfg(desktop)]
@@ -1123,6 +1127,7 @@ impl SessionManager {
         Some(note_agent::build_read_followup_prompt(
           orig_prompt,
           &read_payloads,
+          self.ui_indonesian(),
         ))
       };
       let snap = if store_mutated {

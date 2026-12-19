@@ -1051,12 +1051,14 @@ async fn set_app_language(
   if webview.label() != "manager" {
     return Err("Only the account manager can change the app language".to_string());
   }
-  // Backend notifications only distinguish Chinese vs non-Chinese;
-  // Indonesian uses the non-Chinese (English) notification strings.
   // LyxColab ships Indonesian + English only; anything else migrates to Indonesian.
+  // Notifications use non-Chinese strings for both; model-bound prompts
+  // distinguish Indonesian vs English via set_ui_language.
   let language = if language == "en" { "en" } else { "id" };
   let english = true;
-  app.state::<Arc<SessionManager>>().set_ui_language(english);
+  app
+    .state::<Arc<SessionManager>>()
+    .set_ui_language(language == "id");
 
   #[cfg(desktop)]
   {

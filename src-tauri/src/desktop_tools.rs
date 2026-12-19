@@ -244,7 +244,7 @@ Non-intrusive-first principle:\n\
 - NEVER operate the \"LyxColab\" chat window itself via screenshots, mouse, or keyboard! To send a computer file/image back to this conversation (or the phone), call desktop_send_file(path=\"...\") directly.\n\
 - Only use desktop_open / desktop_mouse / desktop_keyboard when the target app has no background/CLI interface, and finish with as few shortcut steps as possible.\n\
 Sending attachments/images:\n\
-- The user's current message is the explicit instruction (do not ask for confirmation again just because a screenshot shows the LyxColab chat window). If the message carries [本地附件文件路径], the image/file the user sent is saved at those absolute paths.\n\
+- The user's current message is the explicit instruction (do not ask for confirmation again just because a screenshot shows the LyxColab chat window). If the message carries [Local attachment file paths], the image/file the user sent is saved at those absolute paths.\n\
 - To send an image via WeChat or another chat app: first call desktop_clipboard(action=\"write_image\", path=\"local image path\") to put the image on the system clipboard, then open the app with desktop_open, use shortcuts (e.g. cmd+f to search the contact and press Enter) to open the target conversation, then paste (cmd+v / ctrl+v) and press Enter to send.\n\
 Format:\n\
 ```diehao-desktop\n\

@@ -6662,7 +6662,7 @@ async fn send_on_connected_muse(
     }
   };
   let effective_prompt = if prompt.trim().is_empty() && !items.is_empty() {
-    "请查看并处理我上传的附件。"
+    "Please look at and process the attachment I uploaded."
   } else {
     prompt
   };

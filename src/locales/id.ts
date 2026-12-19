@@ -1926,4 +1926,5 @@ export const indonesian = {
   "Isi kredit dulu di menu Credits: model Claude berbayar per token. Langganan Claude tidak membayar API ini.": "Isi kredit dulu di menu Credits: model Claude berbayar per token. Langganan Claude tidak membayar API ini.",
   "Klik Create Key, beri nama dan batas kredit, lalu buat kuncinya.": "Klik Create Key, beri nama dan batas kredit, lalu buat kuncinya.",
   "Lane resmi berbayar lewat OpenRouter, terpisah dari akun Claude web. Hanya API Gemini yang punya tier gratis; lane ini perlu kredit.": "Lane resmi berbayar lewat OpenRouter, terpisah dari akun Claude web. Hanya API Gemini yang punya tier gratis; lane ini perlu kredit.",
+  "{0} tersimpan": "{0} tersimpan",
 };

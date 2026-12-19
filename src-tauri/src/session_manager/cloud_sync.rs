@@ -3558,14 +3558,14 @@ impl SessionManager {
               });
             let clean_content = content.trim().chars().take(20000).collect::<String>();
             let base_p = if clean_content.is_empty() && !attachments.is_empty() {
-              "请查看并处理我上传的附件。"
+              if self.ui_indonesian() { "Lihat dan proses lampiran yang saya unggah." } else { "Please look at and process the attachment I uploaded." }
             } else {
               clean_content.as_str()
             };
             let mut ctx_prompt =
-              Self::build_muse_direct_prompt(&locked.store.cue_direct_chats[pos].messages, base_p);
+              Self::build_muse_direct_prompt(&locked.store.cue_direct_chats[pos].messages, base_p, self.ui_indonesian());
             if locked.store.settings.ai_note_access_enabled {
-              let note_prefix = note_agent::build_note_index_prompt(&locked.store.notes);
+              let note_prefix = note_agent::build_note_index_prompt(&locked.store.notes, self.ui_indonesian());
               let base_user = ctx_prompt.take().unwrap_or_else(|| base_p.to_string());
               ctx_prompt = Some(format!("{note_prefix}\n\n{base_user}"));
             }

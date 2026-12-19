@@ -1108,6 +1108,7 @@ pub struct SessionManager {
   protocol_capture: AtomicBool,
   main_window_focused: AtomicBool,
   ui_english: AtomicBool,
+  ui_indonesian: AtomicBool,
   notification_seq: std::sync::atomic::AtomicI32,
   notification_targets: std::sync::Mutex<HashMap<i32, NotificationClickTarget>>,
   alerted_account_states: std::sync::Mutex<HashSet<(AccountKey, String)>>,
@@ -1261,6 +1262,7 @@ impl SessionManager {
       protocol_capture: AtomicBool::new(false),
       main_window_focused: AtomicBool::new(true),
       ui_english: AtomicBool::new(true), // LyxColab default non-Chinese; frontend syncs saved language
+      ui_indonesian: AtomicBool::new(true), // LyxColab default UI language; frontend syncs saved language
       notification_seq: std::sync::atomic::AtomicI32::new(100),
       notification_targets: std::sync::Mutex::new(HashMap::new()),
       alerted_account_states: std::sync::Mutex::new(HashSet::new()),
@@ -1897,8 +1899,27 @@ impl SessionManager {
     self.main_window_focused.store(focused, Ordering::SeqCst);
   }
 
-  pub fn set_ui_language(&self, english: bool) {
-    self.ui_english.store(english, Ordering::Relaxed);
+  pub fn set_ui_language(&self, indonesian: bool) {
+    // LyxColab ships Indonesian + English only. ui_english stays as the
+    // legacy "non-Chinese" flag for notification strings; ui_indonesian
+    // distinguishes the two shipped UI languages for model-bound prompts.
+    self.ui_indonesian.store(indonesian, Ordering::Relaxed);
+    self.ui_english.store(true, Ordering::Relaxed);
+  }
+
+  pub(crate) fn ui_indonesian(&self) -> bool {
+    self.ui_indonesian.load(Ordering::Relaxed)
+  }
+
+  /// Reply-language rule injected into model-bound prompts: mirror the
+  /// user's language, fall back to the UI language. Never Chinese unless
+  /// the user writes Chinese.
+  pub(crate) fn reply_language_directive(&self) -> &'static str {
+    if self.ui_indonesian() {
+      "Balas dalam bahasa yang sama dengan pesan pengguna; jika tidak jelas, gunakan Bahasa Indonesia."
+    } else {
+      "Reply in the same language as the user's message; if unclear, use English."
+    }
   }
 
   fn notification_text<'a>(&self, chinese: &'a str, english: &'a str) -> &'a str {
