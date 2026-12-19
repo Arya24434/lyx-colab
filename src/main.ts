@@ -26,11 +26,12 @@ const LYXCOLAB_PHONE_HOME = {
   telemetryDefaultEnabled: false,
   // No automatic update check on launch/focus/online/interval.
   autoUpdateCheckEnabled: false,
-  // Manual check stays visible but honest: no LyxColab update channel yet.
-  // TODO: point to the LyxColab release channel when own builds ship;
-  // until then NEVER present upstream Diehao releases as a LyxColab update.
-  updateMode: "unavailable" as "unavailable" | "fork-releases",
-  updateEndpoint: null as string | null,
+  // Manual check reads LyxColab's own GitHub Releases (fork-releases).
+  // Backend updater.rs points at Arya24434/lyx-colab only — never upstream.
+  // NOTE: 0.1.0 shipped with updateMode "unavailable", so 0.1.0 cannot OTA;
+  // 0.1.1 is the first OTA-capable build (install it manually once).
+  updateMode: "fork-releases" as "unavailable" | "fork-releases",
+  updateEndpoint: "https://github.com/Arya24434/lyx-colab/releases" as string | null,
   // Thanks/community data fetches only when their door is explicitly opened.
   communityFetchOnOpenOnly: true,
 } as const;
@@ -919,7 +920,7 @@ async function extractPdfTextFromBytes(bytes: Uint8Array): Promise<string> {
             .replace(/\s+/g, " ")
             .trim();
           if (line) {
-            const part = `--- 第 ${pageNum} 页 ---\n${line}`;
+            const part = `--- ${t("第 {0} 页", pageNum)} ---\n${line}`;
             chunks.push(part);
             totalLen += part.length;
             if (totalLen >= 50_000) break;
@@ -929,7 +930,7 @@ async function extractPdfTextFromBytes(bytes: Uint8Array): Promise<string> {
         }
       }
       if (pdf.numPages > maxPages && chunks.length > 0) {
-        chunks.push(`...（PDF 共 ${pdf.numPages} 页，已提取前 ${maxPages} 页）`);
+        chunks.push(`...(${t("PDF 共 {0} 页，已提取前 {1} 页", pdf.numPages, maxPages)})`);
       }
       return chunks.join("\n\n").slice(0, 50_000);
     } finally {
@@ -1797,19 +1798,19 @@ function isUnsupportedProviderId(
 
 const GROUP_SKILL_PRESETS: Array<Omit<GroupSharedSkill, "id" | "enabled">> = [
   {
-    name: "极致简洁中文",
-    description: "约束各成员直接给结论和关键点，禁止寒暄和铺垫。",
-    content: "统一使用简体中文回复；直接给结论、关键依据和可执行方案，禁止客套和冗余铺垫。",
+    name: "Ringkas dan Langsung",
+    description: "Setiap anggota langsung memberi kesimpulan dan poin kunci, tanpa basa-basi.",
+    content: "Balas dalam Bahasa Indonesia; langsung beri kesimpulan, dasar utama, dan langkah yang bisa dijalankan, tanpa basa-basi.",
   },
   {
-    name: "架构与风险评审",
-    description: "从稳定性、边界情况、安全性和性能四个维度输出意见。",
-    content: "分析技术方案时优先检查边界情况、并发竞争、权限安全与资源占用，明确指出取舍与潜在风险。",
+    name: "Tinjauan Arsitektur & Risiko",
+    description: "Nilai dari sisi stabilitas, kasus tepi, keamanan, dan performa.",
+    content: "Saat menganalisis solusi teknis, periksa dulu kasus tepi, race condition, keamanan izin, dan pemakaian sumber daya; sebutkan trade-off dan risikonya dengan jelas.",
   },
   {
-    name: "交叉事实核查",
-    description: "要求先指出前序发言或前提中的漏洞，再补充新结论。",
-    content: "若共享上下文或前序成员发言存在矛盾、假设漏洞或遗漏，请先指出修正，再给出补充判断。",
+    name: "Verifikasi Fakta Silang",
+    description: "Tunjukkan dulu celah pada pernyataan/asumsi sebelumnya, baru beri kesimpulan tambahan.",
+    content: "Jika konteks bersama atau pernyataan anggota sebelumnya bertentangan, berasumsi keliru, atau ada yang terlewat, tunjukkan dan koreksi dulu, lalu beri penilaian tambahan.",
   },
 ];
 
@@ -1827,7 +1828,7 @@ const BRAIN_MODEL_PRESETS: Array<{
   {
     presetId: "magpie",
     label: "Magpie 本地",
-    name: "内置大脑",
+    name: "Otak Bawaan",
     baseUrl: "http://127.0.0.1:3425/v1",
     model: "claude-sonnet-4",
     supportsVision: true,
@@ -1835,7 +1836,7 @@ const BRAIN_MODEL_PRESETS: Array<{
   {
     presetId: "openai",
     label: "OpenAI",
-    name: "内置大脑",
+    name: "Otak Bawaan",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o",
     supportsVision: true,
@@ -1843,7 +1844,7 @@ const BRAIN_MODEL_PRESETS: Array<{
   {
     presetId: "openrouter",
     label: "OpenRouter",
-    name: "内置大脑",
+    name: "Otak Bawaan",
     baseUrl: "https://openrouter.ai/api/v1",
     model: "anthropic/claude-sonnet-4",
     supportsVision: true,
@@ -1851,7 +1852,7 @@ const BRAIN_MODEL_PRESETS: Array<{
   {
     presetId: "gemini",
     label: "Gemini 兼容",
-    name: "内置大脑",
+    name: "Otak Bawaan",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     model: "gemini-2.5-pro",
     supportsVision: true,
@@ -1859,7 +1860,7 @@ const BRAIN_MODEL_PRESETS: Array<{
   {
     presetId: "deepseek",
     label: "DeepSeek",
-    name: "内置大脑",
+    name: "Otak Bawaan",
     baseUrl: "https://api.deepseek.com/v1",
     model: "deepseek-chat",
     supportsVision: false,
@@ -1867,7 +1868,7 @@ const BRAIN_MODEL_PRESETS: Array<{
   {
     presetId: "ollama",
     label: "Ollama 本地",
-    name: "内置大脑",
+    name: "Otak Bawaan",
     baseUrl: "http://127.0.0.1:11434/v1",
     model: "qwen2.5vl:7b",
     supportsVision: true,
@@ -4432,13 +4433,13 @@ function renderDesktopLeftRail(state: ManagerSnapshot): string {
                </button>`
             : ""
         }
-        <button id="community-btn" class="wx-rail-util-btn" title="${tHtml("加入 AI 交流群 · QQ 1134249277")}" type="button">
+        <button id="community-btn" aria-label="${tHtml("AI 交流群")}" class="wx-rail-util-btn" title="${tHtml("加入 AI 交流群 · QQ 1134249277")}" type="button">
           ${ICON_COMMUNITY}
         </button>
-        <button id="sponsor-btn" class="wx-rail-util-btn" title="${tHtml("Token 赞助 · 支持项目持续维护")}" type="button">
+        <button id="sponsor-btn" aria-label="${tHtml("Token 赞助")}" class="wx-rail-util-btn" title="${tHtml("Token 赞助 · 支持项目持续维护")}" type="button">
           ${ICON_SPONSOR}
         </button>
-        <button id="settings-btn" class="wx-rail-util-btn ${state.globalShortcutError || updateState.result?.hasUpdate ? "has-warn" : ""}" title="${state.globalShortcutError ? escapeHtml(state.globalShortcutError) : t("设置与外观")}" type="button">
+        <button id="settings-btn" aria-label="${tHtml("设置与外观")}" class="wx-rail-util-btn ${state.globalShortcutError || updateState.result?.hasUpdate ? "has-warn" : ""}" title="${state.globalShortcutError ? escapeHtml(state.globalShortcutError) : t("设置与外观")}" type="button">
           ${ICON_SETTINGS}
           ${state.globalShortcutError || updateState.result?.hasUpdate ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}
         </button>
@@ -4581,11 +4582,11 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
         ${renderAppLogoSvg("glass-topbar-brand-img")}
         <span class="glass-topbar-title">${tHtml("叠号")}</span>
         <div class="lg-topbar-nav-chips">
-          <button class="lg-topbar-chip ${desktopTab === "contacts" ? "active" : ""}" data-desktop-tab="contacts" type="button">${tHtml("通讯录")}</button>
+          <button class="lg-topbar-chip ${desktopTab === "contacts" ? "active" : ""}" data-desktop-tab="contacts" title="${tHtml("Lihat dan kelola semua akun AI")}" type="button">${tHtml("通讯录")}</button>
           <!-- LyxColab item 4: Proxy removed from topbar; reachable via settings gear (Lanjutan) -->
-          <button class="lg-topbar-chip ${desktopTab === "notes" ? "active" : ""}" data-desktop-tab="notes" type="button">${tHtml("笔记本")}</button>
-          <button class="lg-topbar-chip" data-open-provider-manager="1" type="button">Provider</button>
-          <button class="lg-topbar-chip" data-open-saluran="1" type="button">Saluran</button>
+          <button class="lg-topbar-chip ${desktopTab === "notes" ? "active" : ""}" data-desktop-tab="notes" title="${tHtml("Catatan bersama untuk semua akun")}" type="button">${tHtml("笔记本")}</button>
+          <button class="lg-topbar-chip" data-open-provider-manager="1" title="${tHtml("Pilih AI mana yang tampil di menu")}" type="button">Provider</button>
+          <button class="lg-topbar-chip" data-open-saluran="1" title="${tHtml("Pintu Telegram untuk memberi instruksi ke grup/akun")}" type="button">Saluran</button>
           ${extTabsHtml}
           ${showSpecialThanksPill ? `<button id="topbar-thanks-btn" class="lg-topbar-chip thanks-chip ${modal.kind === "thanks" ? "active" : ""}" title="${tHtml("特别感谢 · 赞赏支持名单")}" type="button">♥ ${tHtml("特别感谢")}</button>` : ""}
           ${splitModeControlHtml}
@@ -4613,7 +4614,7 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
           }
           return `<button id="open-account-btn" class="glass-account-pill is-logged-in" title="${tHtml("管理叠号账号：{0}", acctName)}" type="button"><span class="glass-account-avatar">${escapeHtml(initial)}</span><span class="glass-account-name">${escapeHtml(acctName)}</span>${isPro ? `<span class="account-pro-badge">PRO</span>` : ""}</button>`;
         })()}
-        <button id="sync-btn" class="glass-icon-pill ${syncInd?.dotClass === "online" ? "active" : ""}" title="${escapeHtml(syncInd ? syncInd.tooltip : t("多端加密同步"))}" type="button">${ICON_SYNC}</button>
+        <button id="sync-btn" aria-label="${tHtml("多端加密同步")}" class="glass-icon-pill ${syncInd?.dotClass === "online" ? "active" : ""}" title="${escapeHtml(syncInd ? syncInd.tooltip : t("多端加密同步"))}" type="button">${ICON_SYNC}</button>
         ${updateState.result?.hasUpdate ? `<button id="check-update-btn" class="lg-topbar-chip active" title="${tHtml("发现新版本")}" type="button">${tHtml("更新")}</button>` : ""}
         ${winControls}
       </div>
@@ -5808,7 +5809,7 @@ function renderDesktopDetailDrawer(
           ? `<div class="wx-task-deliverables">${(card.deliverables ?? [])
               .map(
                 (d) =>
-                  `<button class="wx-deliv-pill" data-copy-deliverable="${escapeHtml(d.pathOrUrl)}" title="${escapeHtml(`${d.pathOrUrl}（点击复制路径/链接）`)}" type="button">${d.kind === "image" ? "🖼" : d.kind === "url" ? "🔗" : "📄"} ${escapeHtml(d.label || d.pathOrUrl)}</button>`
+                  `<button class="wx-deliv-pill" data-copy-deliverable="${escapeHtml(d.pathOrUrl)}" title="${escapeHtml(`${d.pathOrUrl} (${t("点击复制路径/链接")})`)}" type="button">${d.kind === "image" ? "🖼" : d.kind === "url" ? "🔗" : "📄"} ${escapeHtml(d.label || d.pathOrUrl)}</button>`
               )
               .join("")}</div>`
           : "";
@@ -20218,7 +20219,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           {
             label: t("全体成员"),
             sub: t("向全部有效成员转发"),
-            insert: getLanguage() === "en" ? "all" : "全体成员",
+            insert: getLanguage() === "zh-CN" ? "全体成员" : "all",
           },
           ...groupByMemberCategory(
             state,

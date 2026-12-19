@@ -63,7 +63,7 @@ const pendingNoteRpc = new Map();
 function callNoteRpc(payload, timeoutMs = 12000) {
   if (connectionStatus !== "connected") {
     return Promise.reject(
-      new Error(trBg("尚未连接到本地叠号桌面端", "Not connected to Diehao Desktop"))
+      new Error(trBg("尚未连接到本地叠号桌面端", "Not connected to LyxColab Desktop"))
     );
   }
   const requestId = `note_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -442,7 +442,7 @@ async function connectWs(force = false) {
     for (const entry of pendingNoteRpc.values()) {
       clearTimeout(entry.timer);
       entry.reject(
-        new Error(trBg("与叠号桌面端的连接已断开", "Disconnected from Diehao Desktop"))
+        new Error(trBg("与叠号桌面端的连接已断开", "Disconnected from LyxColab Desktop"))
       );
     }
     pendingNoteRpc.clear();
@@ -459,7 +459,7 @@ async function connectWs(force = false) {
         pendingUserPrompt: null,
         error:
           ev?.reason ||
-          trBg("与叠号桌面端的连接已断开", "Disconnected from Diehao Desktop"),
+          trBg("与叠号桌面端的连接已断开", "Disconnected from LyxColab Desktop"),
       };
     }
     void cleanupAutomationSession();
@@ -472,7 +472,7 @@ async function connectWs(force = false) {
   socket.addEventListener("error", () => {
     if (ws !== socket) return;
     if (connectionStatus === "connecting") {
-      lastError = trBg("无法连接到本地叠号桌面端", "Unable to connect to Diehao Desktop");
+      lastError = trBg("无法连接到本地叠号桌面端", "Unable to connect to LyxColab Desktop");
     }
   });
 }
@@ -590,7 +590,7 @@ async function cleanupAutomationSession() {
   takeoverPaused = false;
   activeEngine = "";
   await Promise.allSettled([
-    self.DiehaoCdpEngine ? self.DiehaoCdpEngine.detachAll() : Promise.resolve(),
+    self.LyxColabCdpEngine ? self.LyxColabCdpEngine.detachAll() : Promise.resolve(),
     syncManagedTabNetworkGuard(),
     ...ids.map((id) => hideTabOverlay(id)),
   ]);
@@ -603,8 +603,8 @@ function currentOverlayLabel(actionDetail) {
   const who = acc ? acc.alias : "AI";
   const engineTag = activeEngine === "cdp" ? "CDP" : "DOM";
   return actionDetail
-    ? trBg(`叠号 (${engineTag}) · ${who}：${actionDetail}`, `Diehao (${engineTag}) · ${who}: ${actionDetail}`)
-    : trBg(`叠号 (${engineTag}) · ${who} 正在操控页面…`, `Diehao (${engineTag}) · ${who} controlling page…`);
+    ? trBg(`叠号 (${engineTag}) · ${who}：${actionDetail}`, `LyxColab (${engineTag}) · ${who}: ${actionDetail}`)
+    : trBg(`叠号 (${engineTag}) · ${who} 正在操控页面…`, `LyxColab (${engineTag}) · ${who} controlling page…`);
 }
 
 chrome.webNavigation?.onCommitted?.addListener((details) => {
@@ -704,9 +704,9 @@ async function collectTabSnapshot(tabId, opts = {}) {
 
   const preferCdp = Boolean(opts.preferCdp) && !takeoverPaused;
   let snapshot = null;
-  if (preferCdp && self.DiehaoCdpEngine) {
+  if (preferCdp && self.LyxColabCdpEngine) {
     try {
-      snapshot = await self.DiehaoCdpEngine.collectSnapshotCdp(tab.id, opts);
+      snapshot = await self.LyxColabCdpEngine.collectSnapshotCdp(tab.id, opts);
     } catch {
       snapshot = null;
     }
@@ -858,11 +858,11 @@ async function executeBrowserAction(tabId, action, opts = {}) {
   const usesElementId = Boolean(action?.elementId || action?.element_id);
   const cdpActive =
     preferCdp &&
-    self.DiehaoCdpEngine &&
-    (activeEngine === "cdp" || self.DiehaoCdpEngine.isAttached(tab.id));
+    self.LyxColabCdpEngine &&
+    (activeEngine === "cdp" || self.LyxColabCdpEngine.isAttached(tab.id));
   if (cdpActive) {
     try {
-      actRes = await self.DiehaoCdpEngine.performActionCdp(tab.id, action);
+      actRes = await self.LyxColabCdpEngine.performActionCdp(tab.id, action);
     } catch (err) {
       actRes = usesElementId ? { ok: false, error: String(err?.message || err) } : null;
     }
@@ -909,8 +909,8 @@ async function triggerUserTakeover() {
   if (activeTask.status !== "running" && activeTask.status !== "waiting_approval") return;
 
   takeoverPaused = true;
-  if (typeof activeAgentTabId === "number" && self.DiehaoCdpEngine) {
-    await self.DiehaoCdpEngine.detach(activeAgentTabId);
+  if (typeof activeAgentTabId === "number" && self.LyxColabCdpEngine) {
+    await self.LyxColabCdpEngine.detach(activeAgentTabId);
   }
   activeTask = {
     ...activeTask,
@@ -1142,8 +1142,8 @@ async function handleServerMessage(msg) {
   if (type === "user_intervention_required") {
     if (activeTask && activeTask.taskId === msg.taskId) {
       takeoverPaused = true;
-      if (typeof activeAgentTabId === "number" && self.DiehaoCdpEngine) {
-        await self.DiehaoCdpEngine.detach(activeAgentTabId);
+      if (typeof activeAgentTabId === "number" && self.LyxColabCdpEngine) {
+        await self.LyxColabCdpEngine.detach(activeAgentTabId);
       }
       activeTask = {
         ...activeTask,
@@ -1277,7 +1277,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (connectionStatus !== "connected") {
       sendResponse({
         ok: false,
-        error: trBg("尚未连接到本地叠号桌面端", "Not connected to Diehao Desktop"),
+        error: trBg("尚未连接到本地叠号桌面端", "Not connected to LyxColab Desktop"),
       });
       return false;
     }

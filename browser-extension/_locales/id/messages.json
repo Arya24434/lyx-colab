@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "LyxColab Browser Companion"
+  },
+  "extDesc": {
+    "message": "Hubungkan ke LyxColab Desktop lokal agar Muse, Cue, dan model lain dapat membaca halaman dan mengotomasi Chrome dengan aman."
+  },
+  "actionTitle": {
+    "message": "Buka Panel Samping LyxColab"
+  }
+}
