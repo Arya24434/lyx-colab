@@ -47,8 +47,13 @@ pub fn build_note_index_prompt(notes: &[NoteRecord], indonesian: bool) -> String
       let snippet: String = flat.chars().take(60).collect();
       let pin_mark = if note.pinned { "★ " } else { "" };
       lines.push(format!(
-        if indonesian { "- [id:{}] {}{}{} | Ringkasan: {}" } else { "- [id:{}] {}{}{} | Summary: {}" },
-        note.id, pin_mark, note.title, tags_str, snippet
+        "- [id:{}] {}{}{} | {}: {}",
+        note.id,
+        pin_mark,
+        note.title,
+        tags_str,
+        if indonesian { "Ringkasan" } else { "Summary" },
+        snippet
       ));
     }
   }
