@@ -1855,7 +1855,6 @@ impl SessionManager {
             } else {
               "You are a direct-chat assistant in LyxColab. You may call connected MCP extension tools to help the user complete tasks. Answer directly and clearly; do not offer a menu of agent-management services unless asked. Reply in the same language as the user's message; if unclear, use English."
             };
-            let _ = &loop_sys_owned;
             let loop_res = crate::group_transport::execute_openai_computer_use_loop(
               ext,
               loop_sys,
