@@ -96,6 +96,8 @@ class AccountWebActivity : AppCompatActivity() {
     private var committedAuthority: String? = null
     private var popupWebView: WebView? = null
     private var popupVisitedMuseGoogleOAuth: Boolean = false
+    private var popupMuseOAuthCallbackPending: Boolean = false
+    private var popupMuseOAuthCallbackTimeout: Runnable? = null
     private var mainInputEnabled: Boolean = false
     private var popupInputEnabled: Boolean = false
     private var closingFromManager: Boolean = false
@@ -1883,6 +1885,10 @@ class AccountWebActivity : AppCompatActivity() {
             }
         }
 
+        popupVisitedMuseGoogleOAuth = false
+        popupMuseOAuthCallbackPending = false
+        popupMuseOAuthCallbackTimeout?.let { uiHandler.removeCallbacks(it) }
+        popupMuseOAuthCallbackTimeout = null
         popupInputEnabled = false
         popup.visibility = View.INVISIBLE
         popup.isFocusable = false
@@ -1951,12 +1957,19 @@ class AccountWebActivity : AppCompatActivity() {
                     spec.providerId == "muse" &&
                     AccountSessionCoordinator.hostMatchesAllowed(uri, listOf("muse.ai"))
                 ) {
-                    // Connector OAuth returned to muse.ai inside the same
-                    // isolated profile: close popup, reload stage so the
-                    // connector status refreshes in the correct account.
-                    destroyPopupWebView()
-                    mainWebView?.reload()
-                    return
+                    if (isMuseConnectorOAuthCallback(uri)) {
+                        // Fix B1: the muse.ai callback is a JS page, not a
+                        // bare redirect. It must dwell long enough to exchange
+                        // the code, notify its opener, and close itself.
+                        // Destroying it at first paint (Fix A) killed that
+                        // work and left no connector behind. Show the popup;
+                        // onCloseWindow finishes it, with a timeout fallback.
+                        beginMuseOAuthCallbackDwell(view, spec)
+                    } else {
+                        destroyPopupWebView()
+                        mainWebView?.reload()
+                        return
+                    }
                 }
                 val host = uri.host ?: ""
                 popupDomainLabel.text = AccountSessionLanguage.text("认证域名 · $host", "Sign-in domain · $host")
@@ -1975,7 +1988,11 @@ class AccountWebActivity : AppCompatActivity() {
 
         popup.webChromeClient = object : WebChromeClient() {
             override fun onCloseWindow(window: WebView?) {
-                if (window === popupWebView) destroyPopupWebView()
+                if (window !== popupWebView) return
+                val reloadMain = popupMuseOAuthCallbackPending ||
+                    popupVisitedMuseGoogleOAuth
+                destroyPopupWebView()
+                if (reloadMain) mainWebView?.reload()
             }
 
             override fun onPermissionRequest(request: PermissionRequest) {
@@ -2182,10 +2199,41 @@ class AccountWebActivity : AppCompatActivity() {
         runCatching { cb?.onCustomViewHidden() }
     }
 
+    private fun isMuseConnectorOAuthCallback(uri: Uri): Boolean {
+        val path = uri.path?.lowercase().orEmpty()
+        return path.startsWith("/connect/") &&
+            ("oauth" in path || "callback" in path)
+    }
+
+    private fun beginMuseOAuthCallbackDwell(
+        view: WebView,
+        spec: AndroidAccountSessionSpec,
+    ) {
+        if (popupMuseOAuthCallbackPending) return
+        popupMuseOAuthCallbackPending = true
+        popupMuseOAuthCallbackTimeout?.let { uiHandler.removeCallbacks(it) }
+        val timeout = Runnable {
+            if (popupWebView !== view || !popupMuseOAuthCallbackPending ||
+                !AccountSessionCoordinator.isCurrent(spec.switchSeq, spec.viewInstanceId)
+            ) {
+                return@Runnable
+            }
+            // The callback had ample dwell time but never closed itself.
+            // Finish it here so the user is never stuck in the popup.
+            destroyPopupWebView()
+            mainWebView?.reload()
+        }
+        popupMuseOAuthCallbackTimeout = timeout
+        uiHandler.postDelayed(timeout, 25_000L)
+    }
+
     private fun destroyPopupWebView() {
         val popup = popupWebView
         popupWebView = null
         popupVisitedMuseGoogleOAuth = false
+        popupMuseOAuthCallbackPending = false
+        popupMuseOAuthCallbackTimeout?.let { uiHandler.removeCallbacks(it) }
+        popupMuseOAuthCallbackTimeout = null
         popupInputEnabled = false
         popupOverlayRoot.visibility = View.GONE
         popupDomainLabel.text = ""
