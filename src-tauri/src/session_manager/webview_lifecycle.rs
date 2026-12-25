@@ -3543,7 +3543,9 @@ impl SessionManager {
         None
       } else {
         locked.notice = Some(match open_res {
-          Ok(()) => "已在系统浏览器打开 Google 授权页；完成授权后本页连接器状态会自动同步（如回调页提示登录，请在系统浏览器登录同一 Muse 账号）".to_string(),
+          // Mobile only: external tab cannot return to the isolated profile,
+          // so do not promise auto-sync (desktop string stays separate).
+          Ok(()) => "已在系统浏览器打开 Google 授权页；此路径可能无法自动返回 LyxColab，请在浏览器登录同一 Muse 账号完成授权后手动返回并刷新账号页".to_string(),
           Err(err) => format!("拉起系统浏览器完成 Google 授权失败：{err}"),
         });
         Some(Self::snapshot_from_locked(&locked))

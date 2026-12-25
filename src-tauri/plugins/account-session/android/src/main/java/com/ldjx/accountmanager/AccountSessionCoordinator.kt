@@ -217,6 +217,20 @@ object AccountSessionCoordinator {
         return host == "accounts.google.com" || host.endsWith(".accounts.google.com")
     }
 
+    // Fix A (2026-12-25): Muse connector OAuth (e.g. Gmail) must stay inside
+    // the isolated account profile. Kicking accounts.google.com out to a
+    // Chrome Custom Tab loses the disposable Muse session (wrong cookie jar)
+    // and the muse.ai callback can never return. Narrow exception: Muse
+    // provider only, Google OAuth host only, entered from the muse.ai stage
+    // (or continuing inside Google's own multi-step flow).
+    fun isMuseInAppGoogleOAuth(spec: AndroidAccountSessionSpec, uri: Uri?): Boolean {
+        return spec.providerId == "muse" && isGoogleOAuthHost(uri)
+    }
+
+    fun isMuseGoogleOAuthSource(uri: Uri?): Boolean {
+        return hostMatchesAllowed(uri, listOf("muse.ai")) || isGoogleOAuthHost(uri)
+    }
+
     fun emitPageCommitVisible(spec: AndroidAccountSessionSpec, url: String) {
         val ch = synchronized(lock) {
             if (!isCurrent(spec.switchSeq, spec.viewInstanceId)) return

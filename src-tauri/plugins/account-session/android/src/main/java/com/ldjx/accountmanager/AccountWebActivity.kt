@@ -95,6 +95,7 @@ class AccountWebActivity : AppCompatActivity() {
     private var mainWebView: WebView? = null
     private var committedAuthority: String? = null
     private var popupWebView: WebView? = null
+    private var popupVisitedMuseGoogleOAuth: Boolean = false
     private var mainInputEnabled: Boolean = false
     private var popupInputEnabled: Boolean = false
     private var closingFromManager: Boolean = false
@@ -1602,8 +1603,10 @@ class AccountWebActivity : AppCompatActivity() {
                         LegacyCookieVault.activeUuid(applicationContext) == spec.uuid
                     }
                     val uri = Uri.parse(url)
+                    val museGoogleOAuth = AccountSessionCoordinator.isMuseInAppGoogleOAuth(spec, uri)
                     if (!boundOk ||
-                        !AccountSessionCoordinator.hostMatchesAllowed(uri, spec.allowedHosts)
+                        (!museGoogleOAuth &&
+                            !AccountSessionCoordinator.hostMatchesAllowed(uri, spec.allowedHosts))
                     ) {
                         AccountSessionCoordinator.emitSessionFailed(
                             spec.switchSeq,
@@ -1614,6 +1617,12 @@ class AccountWebActivity : AppCompatActivity() {
                             ),
                         )
                         closeAndFinishFromManager()
+                        return
+                    }
+                    if (museGoogleOAuth) {
+                        // In-app connector OAuth in progress inside the isolated
+                        // profile: keep session, do not commit Google page as
+                        // the account stage. Return to muse.ai commits normally.
                         return
                     }
 
@@ -1928,10 +1937,25 @@ class AccountWebActivity : AppCompatActivity() {
                     LegacyCookieVault.activeUuid(applicationContext) == spec.uuid
                 }
                 val uri = Uri.parse(url)
+                val museGoogleOAuth = AccountSessionCoordinator.isMuseInAppGoogleOAuth(spec, uri)
                 if (!boundOk ||
-                    !AccountSessionCoordinator.hostMatchesAllowed(uri, spec.allowedHosts)
+                    (!museGoogleOAuth &&
+                        !AccountSessionCoordinator.hostMatchesAllowed(uri, spec.allowedHosts))
                 ) {
                     destroyPopupWebView()
+                    return
+                }
+                if (museGoogleOAuth) {
+                    popupVisitedMuseGoogleOAuth = true
+                } else if (popupVisitedMuseGoogleOAuth &&
+                    spec.providerId == "muse" &&
+                    AccountSessionCoordinator.hostMatchesAllowed(uri, listOf("muse.ai"))
+                ) {
+                    // Connector OAuth returned to muse.ai inside the same
+                    // isolated profile: close popup, reload stage so the
+                    // connector status refreshes in the correct account.
+                    destroyPopupWebView()
+                    mainWebView?.reload()
                     return
                 }
                 val host = uri.host ?: ""
@@ -2161,6 +2185,7 @@ class AccountWebActivity : AppCompatActivity() {
     private fun destroyPopupWebView() {
         val popup = popupWebView
         popupWebView = null
+        popupVisitedMuseGoogleOAuth = false
         popupInputEnabled = false
         popupOverlayRoot.visibility = View.GONE
         popupDomainLabel.text = ""
@@ -2353,6 +2378,16 @@ class AccountWebActivity : AppCompatActivity() {
             return true
         }
         if (AccountSessionCoordinator.isGoogleOAuthHost(uri) && !spec.allowedHosts.any { it == "*" }) {
+            // Fix A: Muse connector OAuth stays in the isolated profile when
+            // entered from the muse.ai stage/popup (or continuing in Google).
+            // All other providers keep the external-browser road.
+            val sourceUrl = if (isPopup) mainWebView?.url ?: view.url else view.url
+            if (AccountSessionCoordinator.isMuseInAppGoogleOAuth(spec, uri) &&
+                AccountSessionCoordinator.isMuseGoogleOAuthSource(sourceUrl?.let(Uri::parse))
+            ) {
+                if (isPopup) popupVisitedMuseGoogleOAuth = true
+                return false
+            }
             if (isPopup) destroyPopupWebView()
             AccountSessionCoordinator.emitExternalAuthUnavailable(
                 spec.switchSeq,
